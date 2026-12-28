@@ -1,15 +1,16 @@
 {
   "name": "citymind",
-  "version": "1.0.0",
-  "description": "CityMind — серверный симулятор города и совет экспертов LangGraph",
+  "version": "2.0.0-alpha.1",
+  "description": "CityMind: a 3D city simulator with a transparent monthly model and a LangGraph council of advisors",
   "scripts": {
-    "test": "node --test tests/*.test.js",
-    "dev": "node --env-file-if-exists=.env server.js --dev",
-    "build": "vite build",
-    "preview": "npm start",
-    "audit": "node audit.mjs",
-    "start": "node --env-file-if-exists=.env server.js",
-    "e2e": "node test.mjs"
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "next typegen && tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:v1": "node --test tests/*.test.js",
+    "e2e": "node e2e/run.mjs"
   },
   "keywords": [],
   "author": "",
@@ -55,6 +56,7 @@
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.188.0",
     "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.3",
     "playwright-core": "^1.66.1",
     "prettier": "^3.10.3",
     "tailwindcss": "^4.3.5",

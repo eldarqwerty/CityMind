@@ -1,5 +1,4 @@
 import React, { lazy, Suspense, useEffect, useState, useRef } from "react";
-import { createRoot } from "react-dom/client";
 import { ArrowUpRight, ArrowRight, Play, X, Menu, Layers3 } from "lucide-react";
 import "@fontsource-variable/manrope";
 import "./style.css";
@@ -12,12 +11,13 @@ const routes = {
   "/map": "Карта города",
   "/council": "AI-совет",
 };
-const path = location.pathname.replace(/\/$/, "") || "/";
+const base = "/classic";
+const path = location.pathname.replace(/\/$/, "").slice(base.length) || "/";
 function Header() {
   const [open, toggle] = useState(false);
   return (
     <header>
-      <a className="brand" href="/">
+      <a className="brand" href={base}>
         <svg
           width="40"
           height="42"
@@ -34,13 +34,14 @@ function Header() {
           <a
             key={url}
             aria-current={path === url ? "page" : undefined}
-            href={url}
+            href={base + (url === "/" ? "" : url)}
           >
             {title}
           </a>
         ))}
+        <a href="/">CityMind 2.0</a>
       </nav>
-      <a className="enter" href={path === "/" ? "/dashboard" : "/"}>
+      <a className="enter" href={path === "/" ? base + "/dashboard" : base}>
         {path === "/" ? "Открыть платформу" : "На главную"}{" "}
         <ArrowUpRight size={18} />
       </a>
@@ -60,7 +61,7 @@ function Landing({ numbers, history }) {
   return (
     <>
       <div className="hero">
-        <City select={(i) => location.assign("/map?i=" + i)} />
+        <City select={(i) => location.assign(base + "/map?i=" + i)} />
         <div className="copy">
           <div className="tag">
             <Layers3 size={17} /> Симулятор умного города
@@ -75,7 +76,7 @@ function Landing({ numbers, history }) {
             решения повлияют на&nbsp;жизнь людей.
           </p>
           <div className="actions">
-            <a className="primary" href="/map">
+            <a className="primary" href={base + "/map"}>
               Исследовать город <ArrowRight size={20} />
             </a>
             <button className="how" onClick={() => dialog.current.showModal()}>
@@ -104,14 +105,14 @@ function Landing({ numbers, history }) {
           оценивают пять агентов. Решения сохраняются на сервере и доступны по
           cookie этого браузера.
         </p>
-        <a className="primary" href="/map">
+        <a className="primary" href={base + "/map"}>
           К карте <ArrowRight />
         </a>
       </dialog>
     </>
   );
 }
-function App() {
+export default function App() {
   const [city, set] = useState(null),
     [error, warn] = useState(""),
     [busy, pending] = useState(false);
@@ -169,4 +170,3 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);

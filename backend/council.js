@@ -1,5 +1,5 @@
 import { StateGraph, Annotation, START, END } from "@langchain/langgraph";
-import { projects } from "../catalog.js";
+import { projects } from "../classic/catalog.js";
 import { compare, toggle } from "./engine.js";
 
 const roles = [

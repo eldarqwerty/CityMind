@@ -1,0 +1,123 @@
+"use client";
+import { useEffect, useRef } from "react";
+import * as THREE from "three";
+import { useFrame, useThree } from "@react-three/fiber";
+import { OrbitControls } from "@react-three/drei";
+import type { OrbitControls as Controls } from "three-stdlib";
+import { D, W } from "@/sim/layout";
+import { useUI } from "@/lib/ui";
+
+export type SceneMode = "landing" | "city" | "idle";
+interface Pose { x: number; z: number; distance: number; azimuth: number; polar: number }
+const HOME: Pose = { x: 1, z: -5, distance: 82, azimuth: -0.62, polar: 1.02 };
+const LANDING: Pose = { x: 10, z: -4, distance: 47, azimuth: -0.95, polar: 1.24 };
+const ISO: Pose = { x: 0, z: 0, distance: 88, azimuth: -Math.PI / 4, polar: 0.9553 };
+const TOP: Pose = { x: 0, z: 0, distance: 98, azimuth: 0, polar: 0.02 };
+const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
+export function Rig({ mode }: { mode: SceneMode }) {
+  const controls = useRef<Controls>(null);
+  const { camera, gl, size } = useThree();
+  const flight = useRef<{ from: Pose; to: Pose; t: number; seconds: number } | null>(null);
+  const keys = useRef(new Set<string>());
+  const calm = useRef(false);
+  const narrow = size.width < 700;
+
+  const pose = (): Pose => {
+    const target = controls.current!.target, s = new THREE.Spherical().setFromVector3(camera.position.clone().sub(target));
+    return { x: target.x, z: target.z, distance: s.radius, azimuth: s.theta, polar: s.phi };
+  };
+  const place = (p: Pose) => {
+    controls.current!.target.set(p.x, 0, p.z);
+    camera.position.setFromSphericalCoords(p.distance, Math.max(0.01, p.polar), p.azimuth).add(controls.current!.target);
+    controls.current!.update();
+  };
+  const fly = (to: Partial<Pose>, seconds = 1.1) => {
+    const from = pose(), next = { ...from, ...to };
+    // Turn along the shorter way
+    next.azimuth = from.azimuth + Math.atan2(Math.sin(next.azimuth - from.azimuth), Math.cos(next.azimuth - from.azimuth));
+    if (calm.current) place(next);
+    else flight.current = { from, to: next, t: 0, seconds };
+  };
+
+  useEffect(() => { calm.current = matchMedia("(prefers-reduced-motion: reduce)").matches; }, []);
+  const previous = useRef<SceneMode | null>(null);
+  useEffect(() => {
+    if (!controls.current) return;
+    const scale = narrow ? 1.35 : 1;
+    if (previous.current === null || previous.current === "idle") place(mode === "landing" ? { ...LANDING, distance: LANDING.distance * scale } : { ...HOME, distance: HOME.distance * scale });
+    else if (mode === "city" && previous.current === "landing") fly({ ...HOME, distance: HOME.distance * scale }, 2.4);
+    else if (mode === "landing") fly({ ...LANDING, distance: LANDING.distance * scale }, 1.6);
+    previous.current = mode;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
+
+  const command = useUI((s) => s.camera);
+  useEffect(() => {
+    if (!command || !controls.current) return;
+    if (command.type === "focus") fly({ x: command.x - W / 2, z: command.z - D / 2, distance: command.distance, polar: 0.92 });
+    else if (command.type === "reset") fly({ ...HOME, distance: HOME.distance * (narrow ? 1.35 : 1) });
+    else if (command.type === "top") fly({ ...TOP, distance: TOP.distance * (narrow ? 1.5 : 1) });
+    else if (command.type === "iso") fly(ISO);
+    else if (command.type === "zoom") fly({ distance: THREE.MathUtils.clamp(pose().distance * command.by, 7, 150) }, 0.35);
+    else if (command.type === "rotate") fly({ azimuth: pose().azimuth + command.by }, 0.45);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [command]);
+
+  useEffect(() => {
+    if (mode !== "city") return;
+    const held = keys.current;
+    const down = (e: KeyboardEvent) => { if (!typing(e.target) && !e.ctrlKey && !e.metaKey && !e.altKey) held.add(e.code); };
+    const up = (e: KeyboardEvent) => held.delete(e.code);
+    const clear = () => held.clear();
+    addEventListener("keydown", down); addEventListener("keyup", up); addEventListener("blur", clear);
+    return () => { clear(); removeEventListener("keydown", down); removeEventListener("keyup", up); removeEventListener("blur", clear); };
+  }, [mode]);
+  useEffect(() => {
+    // Any manual input takes over from a running camera flight
+    const stop = () => { flight.current = null; };
+    const el = gl.domElement;
+    el.addEventListener("pointerdown", stop); el.addEventListener("wheel", stop, { passive: true });
+    return () => { el.removeEventListener("pointerdown", stop); el.removeEventListener("wheel", stop); };
+  }, [gl]);
+
+  useFrame((_, raw) => {
+    const dt = Math.min(raw, 0.05), c = controls.current;
+    if (!c) return;
+    const f = flight.current;
+    if (f) {
+      f.t = Math.min(1, f.t + raw / f.seconds);
+      const e = f.t < 0.5 ? 4 * f.t ** 3 : 1 - (-2 * f.t + 2) ** 3 / 2;
+      const mix = (k: keyof Pose) => f.from[k] + (f.to[k] - f.from[k]) * e;
+      place({ x: mix("x"), z: mix("z"), distance: mix("distance"), azimuth: mix("azimuth"), polar: mix("polar") });
+      if (f.t >= 1) flight.current = null;
+      return;
+    }
+    if (mode === "landing" && !calm.current) {
+      const p = pose();
+      place({ ...p, azimuth: p.azimuth + dt * 0.022 });
+      return;
+    }
+    const k = keys.current;
+    const x = Number(k.has("KeyD") || k.has("ArrowRight")) - Number(k.has("KeyA") || k.has("ArrowLeft"));
+    const y = Number(k.has("KeyW") || k.has("ArrowUp")) - Number(k.has("KeyS") || k.has("ArrowDown"));
+    const turn = Number(k.has("KeyE")) - Number(k.has("KeyQ"));
+    if (x || y) {
+      const p = pose(), speed = dt * (6 + p.distance * 0.75);
+      const dx = (Math.cos(p.azimuth) * x - Math.sin(p.azimuth) * y) * speed, dz = (-Math.sin(p.azimuth) * x - Math.cos(p.azimuth) * y) * speed;
+      c.target.x += dx; c.target.z += dz; camera.position.x += dx; camera.position.z += dz;
+    }
+    if (turn) { const p = pose(); place({ ...p, azimuth: p.azimuth + turn * dt * 1.5 }); }
+    // The camera never leaves the city
+    const cx = THREE.MathUtils.clamp(c.target.x, -W / 2, W / 2) - c.target.x, cz = THREE.MathUtils.clamp(c.target.z, -D / 2, D / 2) - c.target.z;
+    if (cx || cz) { c.target.x += cx; c.target.z += cz; camera.position.x += cx; camera.position.z += cz; }
+    if (c.target.y) { camera.position.y -= c.target.y; c.target.y = 0; }
+  });
+
+  return (
+    <OrbitControls
+      ref={controls} enabled={mode === "city"} enableDamping dampingFactor={0.12} zoomToCursor minDistance={6} maxDistance={150} maxPolarAngle={1.47} screenSpacePanning={false}
+      mouseButtons={{ LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }} touches={{ ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }}
+    />
+  );
+}

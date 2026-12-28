@@ -287,7 +287,7 @@ export default function Workspace(props) {
   }
   const picker = <Picker {...{ select, id, numbers }} />;
   const link = (
-    <a className="primary" href={"/council?i=" + id}>
+    <a className="primary" href={"/classic/council?i=" + id}>
       Обсудить с AI-советом <ArrowRight size={18} />
     </a>
   );

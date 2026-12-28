@@ -64,7 +64,7 @@ export function Stats({ numbers, history }) {
             )
             .join(" ");
         return (
-          <a href={"/dashboard?i=" + i} key={i} style={{ "--tone": color }}>
+          <a href={"/classic/dashboard?i=" + i} key={i} style={{ "--tone": color }}>
             <div>
               <Icon size={19} />
               {label}
