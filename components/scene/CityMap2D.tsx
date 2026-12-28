@@ -13,7 +13,7 @@ export const KIND_COLOR: Record<Kind, string> = {
 };
 
 /** The same objects and identifiers as in 3D. Works without WebGL, with a keyboard and with touch. */
-export default function CityMap2D({ interactive = true, ...p }: CityViewProps & { interactive?: boolean }) {
+export default function CityMap2D({ interactive = true, ...p }: Omit<CityViewProps, "crowd"> & { interactive?: boolean }) {
   const { layout } = p;
   const [url, setUrl] = useState("");
   const [view, setView] = useState({ x: 0, y: 0, w: W, h: D });

@@ -1,0 +1,131 @@
+import { at, Cell, D, inside, W, type Layout } from "@/sim/layout";
+import { rng } from "@/sim/rng";
+import { armOf, mayCross, type Network } from "./network";
+
+/** Pavement corner of a crossing. Pavements join corners of neighbouring crossings, zebras join corners of one crossing. */
+interface Corner { x: number; z: number; crossing: number; next: { to: number; zebra: 0 | 1 | 2 }[] }
+export interface Walker {
+  x: number; z: number; fromX: number; fromZ: number; toX: number; toZ: number;
+  corner: number; came: number; cell: number; zebra: 0 | 1 | 2; pending: number;
+  speed: number; phase: number; moving: number; heading: number; shift: number; active: boolean; size: number;
+}
+export interface Focus { x: number; z: number; radius: number }
+const EDGE = 0.065;
+const WALKABLE = new Set<number>([Cell.Park, Cell.Plaza, Cell.Promenade]);
+
+/**
+ * People live only around the point the camera looks at. Whoever gets out of that circle appears again at its rim,
+ * so a few hundred figures are enough for busy streets everywhere. Crowded districts get more of them.
+ */
+export class WalkerModel {
+  readonly walkers: Walker[];
+  readonly corners: Corner[] = [];
+  private cells: number[] = [];
+  private free = new Uint8Array(W * D);
+  private random = rng(9091);
+
+  constructor(private layout: Layout, private net: Network, count: number) {
+    net.crossings.forEach((c, i) => { for (const sz of [-1, 1]) for (const sx of [-1, 1]) this.corners.push({ x: c.x + sx * (c.hx - EDGE), z: c.z + sz * (c.hz - EDGE), crossing: i, next: [] }); });
+    const id = (crossing: number, sx: number, sz: number) => crossing * 4 + (sz > 0 ? 2 : 0) + (sx > 0 ? 1 : 0);
+    net.crossings.forEach((_, i) => { for (const a of [-1, 1]) {
+      this.join(id(i, -1, a), id(i, 1, a), 1);
+      this.join(id(i, a, -1), id(i, a, 1), 2);
+    } });
+    for (const l of net.links) if (l.dx > 0 || l.dz > 0) for (const s of [-1, 1]) {
+      if (l.dx) this.join(id(l.from, 1, s), id(l.to, -1, s), 0); else this.join(id(l.from, s, 1), id(l.to, s, -1), 0);
+    }
+    this.setBlocked(() => false);
+    this.walkers = Array.from({ length: count }, () => ({ x: 0, z: 0, fromX: 0, fromZ: 0, toX: 0, toZ: 0, corner: -1, came: -1, cell: -1, zebra: 0, pending: -1, speed: 0.11 + this.random.next() * 0.07, phase: this.random.next() * 6, moving: 1, heading: 0, shift: (this.random.next() - 0.5) * 0.07, active: false, size: 0.94 + this.random.next() * 0.12 }));
+  }
+  private join(a: number, b: number, zebra: 0 | 1 | 2) { this.corners[a].next.push({ to: b, zebra }); this.corners[b].next.push({ to: a, zebra }); }
+
+  /** Parks and squares without trees and without new buildings. */
+  setBlocked(blocked: (x: number, z: number) => boolean) {
+    const trees = new Set(this.layout.trees.map((t) => at(Math.floor(t.x), Math.floor(t.z))));
+    this.cells = [];
+    for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+      const i = at(x, z), ok = WALKABLE.has(this.layout.cells[i]) && !trees.has(i) && !blocked(x, z);
+      this.free[i] = ok ? 1 : 0;
+      if (ok) this.cells.push(i);
+    }
+    for (const w of this.walkers ?? []) if (w.cell >= 0 && !this.free[w.cell]) w.active = false;
+  }
+
+  step(dt: number, time: number, focus: Focus, crowd: number[], count: number, busy?: Uint8Array) {
+    busy?.fill(0);
+    for (let i = 0; i < this.walkers.length; i++) {
+      const w = this.walkers[i];
+      if (i >= count) { w.active = false; continue; }
+      const away = Math.hypot(w.x - focus.x, w.z - focus.z);
+      // After a jump of the camera the whole circle is filled again
+      if (!w.active || away > focus.radius * 1.04) { this.place(w, focus, crowd, w.active && away < focus.radius * 1.4); if (!w.active) continue; }
+      if (w.pending >= 0) {
+        // Waits at the kerb for the light
+        const c = this.corners[w.corner];
+        w.moving = Math.max(0, w.moving - dt * 6);
+        if (mayCross(this.net.crossings[c.crossing], w.zebra === 1, time)) { const to = w.pending; w.pending = -1; this.head(w, to); }
+        continue;
+      }
+      const dx = w.toX - w.x, dz = w.toZ - w.z, left = Math.hypot(dx, dz), pace = w.zebra ? 0.3 : w.speed, run = pace * dt;
+      w.moving = Math.min(1, w.moving + dt * 5);
+      if (w.zebra && busy) {
+        const from = this.corners[w.came], c = this.net.crossings[from.crossing];
+        busy[w.zebra === 1 ? armOf(from.crossing, 0, from.z - c.z) : armOf(from.crossing, from.x - c.x, 0)] = 1;
+      }
+      const want = Math.atan2(dx, dz);
+      if (left > 0.01) w.heading += Math.atan2(Math.sin(want - w.heading), Math.cos(want - w.heading)) * Math.min(1, dt * 7);
+      w.phase += Math.min(run, left) * 44;
+      if (left > run) { w.x += (dx / left) * run; w.z += (dz / left) * run; continue; }
+      w.x = w.toX; w.z = w.toZ;
+      if (w.cell >= 0) this.stroll(w); else this.turn(w);
+    }
+  }
+  private head(w: Walker, to: number) {
+    const c = this.corners[to];
+    w.came = w.corner; w.corner = to;
+    w.toX = c.x + w.shift; w.toZ = c.z + w.shift;
+  }
+  private turn(w: Walker) {
+    const c = this.corners[w.corner], options = c.next.filter((n) => n.to !== w.came);
+    const plain = options.filter((n) => !n.zebra), zebra = options.filter((n) => n.zebra);
+    const list = (plain.length && this.random.next() < (w.zebra ? 0.9 : 0.6)) || !zebra.length ? plain : zebra;
+    const n = (list.length ? list : c.next)[Math.floor(this.random.next() * (list.length || c.next.length))];
+    w.zebra = n.zebra;
+    if (n.zebra) w.pending = n.to; else this.head(w, n.to);
+  }
+  private stroll(w: Walker) {
+    const x = w.cell % W, z = Math.floor(w.cell / W), start = Math.floor(this.random.next() * 4);
+    for (let k = 0; k < 4; k++) {
+      const [ax, az] = ([[1, 0], [0, 1], [-1, 0], [0, -1]] as const)[(start + k) % 4], nx = x + ax, nz = z + az;
+      if (!inside(nx, nz) || !this.free[at(nx, nz)] || (k < 3 && at(nx, nz) === w.came)) continue;
+      w.came = w.cell; w.cell = at(nx, nz);
+      w.toX = nx + 0.5 - W / 2 + (this.random.next() - 0.5) * 0.7; w.toZ = nz + 0.5 - D / 2 + (this.random.next() - 0.5) * 0.7;
+      return;
+    }
+  }
+  /** At the start people fill the circle, later they come in from its rim. */
+  private place(w: Walker, focus: Focus, crowd: number[], rim: boolean) {
+    w.active = false;
+    for (let i = 0; i < 24; i++) {
+      const park = this.random.next() < 0.3 && this.cells.length > 0;
+      let x: number, z: number, corner = -1, to = -1, cell = -1;
+      if (park) { cell = this.cells[Math.floor(this.random.next() * this.cells.length)]; x = (cell % W) + 0.5 - W / 2; z = Math.floor(cell / W) + 0.5 - D / 2; }
+      else {
+        corner = Math.floor(this.random.next() * this.corners.length);
+        const c = this.corners[corner], ways = c.next.filter((n) => !n.zebra);
+        if (!ways.length) continue;
+        to = ways[Math.floor(this.random.next() * ways.length)].to;
+        const t = this.random.next(), e = this.corners[to];
+        x = c.x + (e.x - c.x) * t + w.shift; z = c.z + (e.z - c.z) * t + w.shift;
+      }
+      const d = Math.hypot(x - focus.x, z - focus.z);
+      if (d > focus.radius || (rim && i < 16 && d < focus.radius * 0.8)) continue;
+      const cx = Math.floor(x + W / 2), cz = Math.floor(z + D / 2);
+      if (!inside(cx, cz) || this.random.next() > (crowd[this.layout.districtOf[at(cx, cz)]] ?? 0.5)) continue;
+      Object.assign(w, { x, z, toX: x, toZ: z, corner, came: -1, cell, zebra: 0, pending: -1, active: true });
+      if (cell < 0) this.head(w, to);
+      w.heading = Math.atan2(w.toX - x, w.toZ - z);
+      return;
+    }
+  }
+}

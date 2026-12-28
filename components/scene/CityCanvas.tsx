@@ -10,7 +10,7 @@ import { CityMeshes } from "./CityMeshes";
 import { DistrictOverlay, Hologram, Outline, Picker, Reach, RouteLines, topOf } from "./Overlays";
 import type { SceneBuilding } from "./parts";
 import { Rig, type SceneMode } from "./Rig";
-import { Traffic } from "./Traffic";
+import { Street } from "./street/Street";
 import { Atmosphere, Bridges, Ground, River, Surroundings } from "./World";
 
 export interface CityViewProps {
@@ -18,6 +18,8 @@ export interface CityViewProps {
   buildings: SceneBuilding[];
   roads: Rect[];
   congestion: number;
+  /** how busy the pavements of each district are, 0 to 1 */
+  crowd: number[];
   /** one colour per district while a heat layer is on */
   colors: string[] | null;
   routes: boolean;
@@ -98,6 +100,8 @@ function Labels({ layout, names, values, mode }: { layout: Layout; names: string
 export default function CityCanvas({ mode, onReady, onLost, ...p }: CityViewProps & { mode: SceneMode; onReady: () => void; onLost: () => void }) {
   const selection = useUI((s) => s.selection), hover = useUI((s) => s.hover), ghosts = useUI((s) => s.ghosts);
   const tier = useUI((s) => s.tier);
+  const { buildings, roads } = p;
+  const built = useMemo(() => [...buildings, ...roads], [buildings, roads]);
   const [initialDpr] = useState(() => Math.min(devicePixelRatio || 1, 1.5));
   const chosen = selection?.type === "building" ? p.buildings.find((b) => b.id === selection.id) : undefined;
   const hovered = hover?.type === "building" && hover.id !== chosen?.id ? p.buildings.find((b) => b.id === hover.id) : undefined;
@@ -118,7 +122,7 @@ export default function CityCanvas({ mode, onReady, onLost, ...p }: CityViewProp
       <River />
       <Bridges layout={p.layout} />
       <Buildings layout={p.layout} buildings={p.buildings} roads={p.roads} />
-      <Traffic layout={p.layout} congestion={p.congestion} />
+      <Street layout={p.layout} congestion={p.congestion} crowd={p.crowd} built={built} />
       <DistrictOverlay layout={p.layout} colors={p.colors} show={mode === "city"} />
       {p.routes ? <RouteLines layout={p.layout} /> : null}
       {mode === "city" ? (

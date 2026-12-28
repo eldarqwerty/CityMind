@@ -1,0 +1,96 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { CYCLE } from "./network";
+import { uniforms } from "../materials";
+
+/** Metres of the Blender models to units of the scene. */
+export const METRE = 0.088;
+export type StreetModels = Record<string, THREE.BufferGeometry>;
+let loading: Promise<StreetModels> | null = null;
+/** Models made by assets/blender/street.py. They are read once and stay for the life of the page. */
+export function streetModels(): Promise<StreetModels> {
+  return (loading ??= new GLTFLoader().loadAsync("/models/street.glb").then(({ scene }) => {
+    const out: StreetModels = {};
+    scene.traverse((o) => { if (o instanceof THREE.Mesh) { out[o.name] = o.geometry; (o.material as THREE.Material).dispose(); } });
+    return out;
+  }).catch((e) => { loading = null; throw e; }));
+}
+
+export const streetTime = { value: 0 };
+/** What the two codes of the UV channel mean is written in assets/blender/street.py. */
+function patched(key: string, options: THREE.MeshStandardMaterialParameters, vertex: { head: string; color: string; move?: string }, fragment: { head?: string; color?: string; glow: string }) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...options });
+  m.customProgramCacheKey = () => "street-" + key;
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uNight: uniforms.uNight, uSky: uniforms.uSky, uStreet: streetTime });
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec4 aState;\nvarying vec4 vState;\nvarying vec2 vCode;\n" + vertex.head)
+      .replace("#include <color_vertex>", "vColor = vec4(1.0);\nvColor.rgb = color.rgb;\nvState = aState; vCode = uv;\n" + vertex.color)
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\n" + (vertex.move ?? ""));
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uNight, uStreet;\nuniform vec3 uSky;\nvarying vec4 vState;\nvarying vec2 vCode;\n" + (fragment.head ?? ""))
+      .replace("#include <color_fragment>", "#include <color_fragment>\n" + (fragment.color ?? ""))
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n" + fragment.glow);
+  };
+  return m;
+}
+
+/** aState.x is 1 while braking */
+export const vehicleMaterial = () => patched("vehicle", { roughness: 0.34, metalness: 0.08 },
+  { head: "", color: "vColor.rgb *= mix(vec3(1.0), instanceColor, step(0.5, uv.x));" },
+  {
+    color: `{ float fres = pow(1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal))), 3.0);
+      float dark = 1.0 - smoothstep(0.02, 0.09, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, uSky, fres * 0.4 + dark * 0.1 * step(vCode.x, 0.5)); }`,
+    glow: `totalEmissiveRadiance += vCode.y > 0.75 ? diffuseColor.rgb * (0.1 + 2.6 * uNight) : vCode.y > 0.25 ? vec3(1.0, 0.03, 0.02) * (0.06 + 0.75 * uNight + 1.5 * vState.x) : vec3(0.0);`,
+  });
+
+/** aState: phase of the step, strength of the swing, tone of the skin, height relative to 1.76 m. aPants is the second colour. */
+export const personMaterial = () => patched("person", { roughness: 0.85 },
+  {
+    head: "attribute vec3 aPants;",
+    color: `vColor.rgb *= uv.x < 0.2 ? vec3(1.0) : uv.x < 0.5 ? instanceColor : uv.x < 0.8 ? aPants : mix(vec3(0.78, 0.52, 0.37), vec3(0.42, 0.24, 0.15), aState.z);`,
+    move: `if (uv.y > 0.1) {
+      float arm = step(0.6, uv.y), side = (abs(uv.y - 0.25) < 0.1 || abs(uv.y - 0.75) < 0.1) ? 1.0 : -1.0;
+      float a = sin(aState.x) * side * aState.y * mix(0.5, 0.42, arm), pivot = mix(0.88, 1.4, arm) * aState.w;
+      float y = transformed.y - pivot, z = transformed.z;
+      transformed.y = pivot + y * cos(a) - z * sin(a); transformed.z = y * sin(a) + z * cos(a);
+    }
+    transformed.y += abs(cos(aState.x)) * 0.03 * aState.y;`,
+  }, { glow: "totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.1;" });
+
+/** Traffic lights (aState.y = 1, aState.x is the shift of the cycle) and street lamps. The same clock drives the cars. */
+export const poleMaterial = () => patched("pole", { roughness: 0.6 }, { head: "", color: "" }, {
+  glow: `if (vCode.y > 0.1) {
+    if (vState.y < 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.4) * uNight * 3.0;
+    else {
+      float t = mod(uStreet + vState.x, ${CYCLE.toFixed(1)}), now = t < 5.8 ? 1.0 : t < 6.8 ? 0.6667 : 0.3333;
+      float on = step(abs(vCode.y - now), 0.1);
+      totalEmissiveRadiance += diffuseColor.rgb * on * 2.4; diffuseColor.rgb *= 0.25 + 0.75 * on;
+    }
+  }`,
+});
+
+/** Soft shadow under everything that moves and pools of light at night, both on one flat square. aState: shadow, light, 0 lamp or 1 headlights. */
+export function groundMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    uniforms: { uNight: uniforms.uNight },
+    vertexShader: `attribute vec4 aState; varying vec4 vS; varying vec2 vP;
+      void main(){ vS = aState; vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform float uNight; varying vec4 vS; varying vec2 vP;
+      void main(){
+        float shadow = 0.0, light = 0.0;
+        if (vS.z > 0.5) {
+          // The car stands in the rear third, the beams open to the front
+          vec2 q = vec2(vP.x * 2.0, (vP.y + 0.32) * 3.2);
+          shadow = (1.0 - smoothstep(0.35, 1.0, length(max(abs(q) - vec2(0.12, 0.35), 0.0)) * 1.75));
+          float z = (vP.y + 0.16) / 0.66, spread = 0.14 + 0.3 * z;
+          light = step(0.0, z) * (1.0 - smoothstep(spread * 0.35, spread, abs(vP.x))) * (1.0 - z) * (1.0 - z) * smoothstep(0.0, 0.1, z);
+        } else { float r = length(vP) * 2.0; shadow = 1.0 - smoothstep(0.1, 1.0, r); light = pow(max(0.0, 1.0 - r), 1.7); }
+        vec3 c = mix(vec3(1.0, 0.62, 0.3), vec3(1.0, 0.88, 0.68), vS.z) * light * vS.y * uNight;
+        gl_FragColor = vec4(c, shadow * vS.x);
+      }`,
+  });
+}

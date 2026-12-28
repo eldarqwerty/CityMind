@@ -98,6 +98,12 @@ export function paintGround(layout: Layout, px: number, builtRoads: Rect[] = [])
         g.fillRect(o * px, (h.pos + 0.02) * px, px * 0.07, px * 0.1);
         g.fillRect(o * px, (h.pos + h.width - 0.12) * px, px * 0.07, px * 0.1);
       }
+      const m = h.width * 5;
+      for (let i = 1; i < m; i++) {
+        const o = h.pos + 0.1 + ((h.width - 0.2) * i) / m;
+        g.fillRect((v.pos + 0.02) * px, o * px, px * 0.1, px * 0.07);
+        g.fillRect((v.pos + v.width - 0.12) * px, o * px, px * 0.1, px * 0.07);
+      }
     }
   for (const q of builtRoads) street(q.x, q.z, q.w, q.d, false, q.w >= q.d ? "x" : "z");
   return canvas;

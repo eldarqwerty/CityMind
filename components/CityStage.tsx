@@ -42,11 +42,16 @@ export function CityStage({ mode }: { mode: SceneMode }) {
     if (ui.tool !== "road") return ui.set({ pinned: cell, cell });
     if (!ui.roadStart || ui.pinned) ui.set({ roadStart: cell, pinned: null, cell }); else ui.set({ pinned: cell, cell });
   }, []);
+  const crowd = useMemo(() => {
+    if (!state) return [];
+    const { districts } = getLayout(state.seed), density = state.districts.map((d, i) => d.population / districts[i].area), top = Math.max(...density, 1);
+    return density.map((d) => 0.25 + 0.75 * Math.sqrt(d / top));
+  }, [state]);
   if (!wanted || !state || !parts || !heat) return <div aria-hidden="true" className={cn("fixed inset-0 -z-10 bg-bg", mode === "idle" && "hidden")} />;
   const layout = getLayout(state.seed);
   const shown = mode === "city" ? heat : { colors: null, values: null };
   const props = {
-    layout, buildings: parts.buildings, roads: parts.roads.length ? parts.roads : NO_ROADS, congestion: metric(state, "traffic"), colors: shown.colors, districtValues: shown.values, routes: mode === "city" && layer === "transit",
+    layout, buildings: parts.buildings, roads: parts.roads.length ? parts.roads : NO_ROADS, congestion: metric(state, "traffic"), crowd, colors: shown.colors, districtValues: shown.values, routes: mode === "city" && layer === "transit",
     preview: mode === "city" ? preview : null, districtNames: layout.districts.map((d) => t("district." + d.id)), onCell, label: t("map.label", { city: state.name }),
   };
   const flat = !webgl || (view === "2d" && mode === "city");
