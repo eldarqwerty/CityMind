@@ -9,6 +9,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:db": "tsx tests/db/run.ts",
     "test:v1": "node --test tests/*.test.js",
     "e2e": "node e2e/run.mjs"
   },
@@ -60,6 +61,7 @@
     "playwright-core": "^1.66.1",
     "prettier": "^3.10.3",
     "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.78.0",
     "vite": "^8.4.6",

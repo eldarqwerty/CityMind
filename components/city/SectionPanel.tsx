@@ -273,7 +273,7 @@ export function SectionPanel() {
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [section]);
   if (!section) return null;
   return (
-    <section key={section} aria-labelledby="section-title" data-section={section} className="sheet scroll absolute z-10 bg-[#0b1018]/94 backdrop-blur-xl md:top-[53px] md:bottom-0 md:left-[52px] md:w-[356px] md:border-r max-md:inset-x-0 max-md:bottom-[58px] max-md:max-h-[62svh] max-md:rounded-t-lg max-md:border-t">
+    <section key={section} aria-labelledby="section-title" data-section={section} className="sheet scroll absolute z-10 bg-[#0b1018]/94 backdrop-blur-xl md:top-[53px] md:bottom-0 md:left-[var(--rail,52px)] md:w-[356px] md:border-r max-md:inset-x-0 max-md:bottom-[58px] max-md:max-h-[62svh] max-md:rounded-t-lg max-md:border-t">
       <div className="sticky top-0 z-10 flex items-center justify-between bg-[#0b1018] px-4 py-2.5"><h2 ref={heading} id="section-title" tabIndex={-1} className="text-base outline-none">{t("section." + section)}</h2><IconButton label={t("ui.close")} className="-mr-2" onClick={() => set({ section: null })}><X size={17} /></IconButton></div>
       {section === "overview" ? <Overview state={state} /> : section === "construction" ? <ConstructionPanel state={state} /> : section === "economy" ? <Economy state={state} /> : section === "history" ? <HistoryPanel state={state} />
         : section === "settings" ? <SettingsPanel /> : section === "council" || section === "scenarios" ? <LinkPanel id={section} /> : <Topic state={state} id={section} />}

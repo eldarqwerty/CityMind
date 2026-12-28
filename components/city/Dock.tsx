@@ -81,7 +81,7 @@ export function Legend({ covered }: { covered: boolean }) {
   const stops = Array.from({ length: 9 }, (_, i) => layerColor(layer, lo + ((hi - lo) * i) / 8)).join(", ");
   const good = LAYERS[layer].good;
   return (
-    <section aria-label={t("legend.label")} data-legend className={cn("panel sheet absolute z-10 w-[264px] p-3 text-[13px] max-md:top-[108px] max-md:left-2", covered ? "max-md:hidden md:bottom-[68px] md:left-[420px]" : "md:bottom-3 md:left-[64px]")}>
+    <section aria-label={t("legend.label")} data-legend className={cn("panel sheet absolute z-10 w-[264px] p-3 text-[13px] max-md:top-[108px] max-md:left-2", covered ? "max-md:hidden md:bottom-[68px] md:left-[calc(var(--rail,52px)+368px)]" : "md:bottom-3 md:left-[calc(var(--rail,52px)+12px)]")}>
       <div className="flex items-start justify-between gap-2"><h3 className="text-[13px]">{t("layer." + layer)}</h3><IconButton label={t("legend.off")} className="-mt-2 -mr-2" onClick={() => set({ layer: null })}><X size={15} /></IconButton></div>
       <div className="h-2 rounded-sm" style={{ background: `linear-gradient(90deg, ${stops})` }} />
       <div className="num mt-1 flex justify-between text-xs text-soft"><span>{layerText(layer, lo, f)}</span><span>{layerText(layer, (lo + hi) / 2, f)}</span><span>{layerText(layer, hi, f)}</span></div>

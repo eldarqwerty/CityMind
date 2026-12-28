@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Building2, ChartNoAxesCombined, ChevronsLeft, ChevronsRight, Hammer, History, Hospital, Landmark, Leaf, MessagesSquare, Route, Settings2, Split, UsersRound } from "lucide-react";
 import { useT } from "@/lib/i18n";
 import { SECTIONS, useUI, type Section } from "@/lib/ui";
@@ -13,6 +13,8 @@ export function Rail() {
   const section = useUI((s) => s.section), set = useUI((s) => s.set);
   const [wide, setWide] = useState(false);
   const { t } = useT();
+  // Panels next to the menu follow its width
+  useEffect(() => { const root = document.documentElement; root.style.setProperty("--rail", wide ? "192px" : "52px"); return () => { root.style.removeProperty("--rail"); }; }, [wide]);
   return (
     <nav aria-label={t("nav.label")} className={cn("absolute z-20 flex bg-[#090d14]/92 backdrop-blur-xl md:top-[53px] md:bottom-0 md:left-0 md:flex-col md:border-r md:p-1.5", wide ? "md:w-48" : "md:w-[52px]", "max-md:scroll max-md:inset-x-0 max-md:bottom-0 max-md:overflow-x-auto max-md:border-t max-md:px-1.5 max-md:pt-1 max-md:pb-[max(4px,env(safe-area-inset-bottom))] max-md:[scrollbar-width:none]")}>
       {SECTIONS.map((id) => {

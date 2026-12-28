@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { CouncilEvent, Critique, Decision, Disagreement, FinalReport, Intent, Mode, NodeId, Proposal, Report, Specialist, Text } from "@/server/council/types";
 import type { CityState } from "@/sim/types";
 import type { Kind } from "@/sim/catalog";
+import { useCloud } from "./cloud";
 import { useGame } from "./game";
 import { useLocale } from "./i18n";
 import { useUI } from "./ui";
@@ -114,6 +115,8 @@ export const useCouncil = create<Council>()((set, get) => {
       await useGame.getState().settle();
       set({ phase: "running", notice: "ready" });
       await send({ action: "decide", thread: s.thread, decision });
+      const { outcome, final, question, mode, proposals } = get();
+      if (outcome) void useCloud.getState().insert("ai_reports", { month: useGame.getState().state!.month, question, mode, approved: outcome === "approved" && decision.action === "approve" ? decision.proposal : null, payload: { final, proposals } });
     },
     retry: async () => {
       const s = get();
