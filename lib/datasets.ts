@@ -1,12 +1,12 @@
 import { z } from "zod";
 
-/** Cities of the experimental mode. Coordinates mark the approximate centre and are rounded to 0.01 degree. */
+/** Cities of the experimental mode. Coordinates are place points of OpenStreetMap, checked in December 2026. */
 export const KZ_CITIES = [
-  { id: "satpayev", at: [67.53, 47.9], zoom: 10.2, place: null },
-  { id: "zhezkazgan", at: [67.71, 47.78], zoom: 10.2, place: "Zhezqazghan" },
-  { id: "astana", at: [71.43, 51.18], zoom: 9.2, place: "Nur-Sultan" },
-  { id: "almaty", at: [76.91, 43.33], zoom: 9.2, place: "Almaty" },
-  { id: "karaganda", at: [73.12, 49.89], zoom: 9.4, place: "Qaraghandy" },
+  { id: "satpayev", at: [67.531, 47.905], zoom: 10.2, place: null },
+  { id: "zhezkazgan", at: [67.715, 47.804], zoom: 10.2, place: "Zhezqazghan" },
+  { id: "astana", at: [71.43, 51.128], zoom: 9.2, place: "Nur-Sultan" },
+  { id: "almaty", at: [76.946, 43.236], zoom: 9.2, place: "Almaty" },
+  { id: "karaganda", at: [73.103, 49.816], zoom: 9.4, place: "Qaraghandy" },
 ] as const;
 export type KzCity = (typeof KZ_CITIES)[number]["id"];
 

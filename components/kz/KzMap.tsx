@@ -17,7 +17,7 @@ const BASE: StyleSpecification = {
     layer("rail", "line", { "line-color": "#7d8aa0", "line-width": 0.9, "line-dasharray": [4, 2] }), layer("border", "line", { "line-color": "#6f87a8", "line-width": 1.4 }, "country"),
   ],
 };
-const STREETS = "https://tiles.openfreemap.org/styles/dark";
+const STREETS = "https://tiles.openfreemap.org/styles/fiord";
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export default function KzMap({ city, onCity, geo }: { city: KzCity; onCity: (c: KzCity) => void; geo: (Dataset & { kind: "geo" })[] }) {
@@ -39,7 +39,7 @@ export default function KzMap({ city, onCity, geo }: { city: KzCity; onCity: (c:
     return () => { m.remove(); map.current = null; elements.clear(); };
   }, []);
   useEffect(() => { for (const [id, b] of pins.current) { b.replaceChildren(t("kz." + id)); b.setAttribute("aria-pressed", String(id === city)); } }, [t, city, ready]);
-  useEffect(() => { const c = KZ_CITIES.find((x) => x.id === city)!; map.current?.flyTo({ center: [...c.at], zoom: c.zoom - 2.4, animate: !calm(), duration: 1600 }); }, [city]);
+  useEffect(() => { const c = KZ_CITIES.find((x) => x.id === city)!; map.current?.flyTo({ center: [...c.at], zoom: base === "local" ? c.zoom - 2.4 : 12.4, animate: !calm(), duration: 1600 }); }, [city, base]);
   // Imported layers are added again after every change of the base map
   const key = geo.map((d) => d.id).join();
   useEffect(() => {
