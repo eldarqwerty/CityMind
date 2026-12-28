@@ -1,9 +1,9 @@
-import React, { lazy, Suspense, useState, useRef } from "react";
+import React, { lazy, Suspense, useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { ArrowUpRight, ArrowRight, Play, X, Menu, Layers3 } from "lucide-react";
 import "@fontsource-variable/manrope";
 import "./style.css";
-import { values } from "./model";
+import { request, legacy } from "./client";
 import { Stats, City } from "./ui";
 const Workspace = lazy(() => import("./Workspace"));
 const routes = {
@@ -55,7 +55,7 @@ function Header() {
     </header>
   );
 }
-function Landing({ numbers }) {
+function Landing({ numbers, history }) {
   const dialog = useRef();
   return (
     <>
@@ -85,7 +85,7 @@ function Landing({ numbers }) {
           </div>
         </div>
       </div>
-      <Stats numbers={numbers} />
+      <Stats numbers={numbers} history={history} />
       <dialog ref={dialog}>
         <button aria-label="Закрыть" onClick={() => dialog.current.close()}>
           <X />
@@ -100,8 +100,9 @@ function Landing({ numbers }) {
           чтобы увидеть изменения во всех разделах.
         </p>
         <p>
-          Это учебная модель. Данные и рекомендации заданы заранее, решения
-          сохраняются в этом браузере.
+          Это учебная модель. Показатели рассчитывает симулятор, а проекты
+          оценивают пять агентов. Решения сохраняются на сервере и доступны по
+          cookie этого браузера.
         </p>
         <a className="primary" href="/map">
           К карте <ArrowRight />
@@ -110,27 +111,36 @@ function Landing({ numbers }) {
     </>
   );
 }
-function read() {
-  try {
-    return [0, 1, 2, 3, 4].filter((i) =>
-      JSON.parse(localStorage.getItem("cm:v1") || "[]").includes(i),
-    );
-  } catch {
-    return [];
-  }
-}
 function App() {
-  const [chosen, set] = useState(read),
-    [error, warn] = useState(false);
-  function change(next) {
+  const [city, set] = useState(null),
+    [error, warn] = useState(""),
+    [busy, pending] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    request("session", { seed: legacy() }, controller.signal)
+      .then((data) => {
+        set(data);
+        try {
+          localStorage.removeItem("cm:v1");
+        } catch {}
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) warn(e.message);
+      });
+    return () => controller.abort();
+  }, []);
+  async function change(cmd) {
+    if (busy) return;
+    pending(true);
     try {
-      localStorage.setItem("cm:v1", JSON.stringify(next));
-      set(next);
-    } catch {
-      warn(true);
+      set(await request("commands", { ...cmd, version: city.version }));
+      warn("");
+    } catch (e) {
+      warn(e.message);
+    } finally {
+      pending(false);
     }
   }
-  const numbers = values(chosen);
   return (
     <>
       <a className="skip" href="#main">
@@ -139,15 +149,18 @@ function App() {
       <Header />
       <main id="main">
         {error && (
-          <p role="alert">
-            Разрешите хранение данных сайта, чтобы применить проект.
-          </p>
+          <div role="alert" className="notice">
+            Не удалось синхронизировать город. {error}{" "}
+            <button onClick={() => location.reload()}>Обновить данные</button>
+          </div>
         )}
-        {path === "/" ? (
-          <Landing numbers={numbers} />
+        {!city ? (
+          !error && <p role="status">Загружаем город…</p>
+        ) : path === "/" ? (
+          <Landing {...city} />
         ) : (
           <Suspense fallback={<p role="status">Загружаем город…</p>}>
-            <Workspace {...{ path, numbers, chosen, change }} />
+            <Workspace {...city} {...{ path, change, busy }} />
           </Suspense>
         )}
       </main>

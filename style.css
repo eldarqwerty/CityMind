@@ -716,3 +716,56 @@ dialog button {
     mask-image: none;
   }
 }
+.sim {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 20px 0;
+}
+.sim p,
+.reports p {
+  margin: 8px 0;
+}
+.sim div {
+  display: flex;
+  gap: 6px;
+}
+.sim button,
+.notice button {
+  border-radius: 10px;
+  color: #114ab9;
+  background: #e3edff;
+  font-size: 14px;
+}
+.sim button:hover,
+.notice button:hover {
+  background: #c8ddff;
+}
+button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.reports,
+.opinion {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #dde6f1;
+  line-height: 1.65;
+}
+.reports p,
+.opinion {
+  font-size: 15px;
+}
+summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #124fbf;
+  margin-top: 16px;
+}
+.notice {
+  padding: 20px var(--edge);
+  background: white;
+  color: #922b15;
+}

@@ -49,12 +49,20 @@ export function City({ select, current }) {
     </div>
   );
 }
-export function Stats({ numbers }) {
+export function Stats({ numbers, history }) {
   return (
     <section className="stats" aria-label="Показатели города">
       {[0, 2, 1, 3].map((i) => {
-        let [label, , , color, Icon, data] = metrics[i],
-          points = data.map((v, j) => j * 7 + "," + (56 - v)).join(" ");
+        let [label, , , color, Icon] = metrics[i],
+          data = history.map((row) => row[i]),
+          low = Math.min(...data),
+          range = Math.max(...data) - low,
+          points = data
+            .map(
+              (v, j) =>
+                j * 7 + "," + (range ? 50 - (40 * (v - low)) / range : 30),
+            )
+            .join(" ");
         return (
           <a href={"/dashboard?i=" + i} key={i} style={{ "--tone": color }}>
             <div>

@@ -1,14 +1,15 @@
-import React, { useState } from "react";
-import { metrics, projects, values, fmt } from "./model";
+import React, { useState, useEffect } from "react";
+import { metrics, projects, fmt } from "./model";
+import { request } from "./client";
 import { City, Stats } from "./ui";
 import { ArrowRight, Check, Plus, Minus, Landmark } from "lucide-react";
-function Chart({ id, value }) {
+function Chart({ id, history }) {
   const [sample, show] = useState(15);
-  let [name, , unit, color, , data] = metrics[id];
-  const series = data.map((d) => value + (d - data.at(-1)) * (id ? 1 : 400));
+  let [name, , unit, color] = metrics[id];
+  const series = history.map((row) => row[id]);
   const low = Math.min(...series),
     high = Math.max(...series);
-  const y = (v) => 170 - ((v - low) * 145) / (high - low);
+  const y = (v) => (high === low ? 95 : 170 - ((v - low) * 145) / (high - low));
   const points = series.map((v, j) => j * 40 + "," + y(v)).join(" ");
   return (
     <section className="panel chart">
@@ -92,23 +93,63 @@ function Picker({ select, id, numbers }) {
     </div>
   );
 }
-function Council({ chosen, change, id, select, numbers }) {
-  const applied = chosen.includes(id),
-    next = applied ? chosen.filter((n) => n !== id) : [...chosen, id],
-    future = values(next);
+function Council({
+  chosen,
+  change,
+  id,
+  select,
+  numbers,
+  version,
+  busy,
+  llmEnabled,
+}) {
+  const applied = chosen.includes(id);
+  const [result, store] = useState(null),
+    [attempt, retry] = useState(0),
+    [error, warn] = useState(""),
+    [thinking, wait] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    store(null);
+    warn("");
+    request("council", { version, id, days: 30 }, controller.signal)
+      .then(store)
+      .catch((e) => {
+        if (!controller.signal.aborted) warn(e.message);
+      });
+    return () => controller.abort();
+  }, [version, id, attempt]);
+  const analysis =
+    result?.id === id && result.version === version ? result : null;
+  const future = analysis?.now.scenario;
+  async function explain() {
+    wait(true);
+    try {
+      store(await request("council", { version, id, days: 30, llm: true }));
+    } catch (e) {
+      warn(e.message);
+    } finally {
+      wait(false);
+    }
+  }
   return (
     <>
       <h1>AI-совет</h1>
       <p>
-        Сравните проекты и выберите, что изменить в городе. Рекомендации
-        подготовлены для учебной модели.
+        Сравните проекты и выберите, что изменить в городе. Пять экспертов
+        сравнивают два сценария на 30 дней.
       </p>
       <div className="grid council">
         <div className="picker">
           {projects.map(([label], i) => {
             let Icon = metrics[i][4];
             return (
-              <button key={i} aria-pressed={i === id} onClick={() => select(i)}>
+              <button
+                disabled={thinking || busy}
+                key={i}
+                aria-pressed={i === id}
+                onClick={() => select(i)}
+              >
                 <Icon color={metrics[i][3]} />
                 {label}
                 {chosen.includes(i) && <Check aria-label="Применён" />}
@@ -124,32 +165,102 @@ function Council({ chosen, change, id, select, numbers }) {
           <h2>{projects[id][1]}</h2>
           <p>{projects[id][2]}</p>
           <h3>{applied ? "Если отменить проект" : "Прогноз после запуска"}</h3>
-          {metrics.map(
-            ([name, , unit], i) =>
-              future[i] !== numbers[i] && (
-                <div className="row" key={i}>
-                  {name}
-                  <span>
-                    {fmt(numbers[i])}
-                    {unit}
-                  </span>
-                  <ArrowRight size={17} />
-                  <b
-                    style={{
-                      color: future[i] > numbers[i] ? "#007554" : "#b04218",
-                    }}
-                  >
-                    {fmt(future[i])}
-                    {unit}
-                  </b>
-                </div>
-              ),
+          {error && (
+            <div role="alert">
+              {error}
+              <button onClick={() => retry(attempt + 1)}>Повторить</button>
+            </div>
           )}
-          <button className="primary" onClick={() => change(next)}>
-            {applied ? "Отменить проект" : "Применить проект"}
-            <ArrowRight size={18} />
-          </button>
-          <span role="status"> Активных проектов — {chosen.length}</span>
+          {!analysis && !error && <p role="status">Сравниваем сценарии…</p>}
+          {analysis && (
+            <>
+              {metrics.map(
+                ([name, , unit], i) =>
+                  future[i] !== numbers[i] && (
+                    <div className="row" key={i}>
+                      {name}
+                      <span>
+                        {fmt(numbers[i])}
+                        {unit}
+                      </span>
+                      <ArrowRight size={17} />
+                      <b
+                        style={{
+                          color: future[i] > numbers[i] ? "#007554" : "#b04218",
+                        }}
+                      >
+                        {fmt(future[i])}
+                        {unit}
+                      </b>
+                    </div>
+                  ),
+              )}
+              <button
+                className="primary"
+                disabled={busy || thinking}
+                onClick={() => change({ type: "toggle", id })}
+              >
+                {applied ? "Отменить проект" : "Применить проект"}
+                <ArrowRight size={18} />
+              </button>
+              <span role="status"> Активных проектов — {chosen.length}</span>
+              <section className="reports">
+                <h3>Заключение на 30 дней</h3>
+                <p aria-live="polite">
+                  {analysis.mode === "llm"
+                    ? "LLM · "
+                    : analysis.mode === "local"
+                      ? "Локальный расчёт · "
+                      : "LLM недоступна. Локальный расчёт · "}
+                  {analysis.summary}
+                </p>
+                {llmEnabled && (
+                  <button
+                    disabled={busy || thinking}
+                    className="how"
+                    onClick={explain}
+                  >
+                    {thinking ? "Запрашиваем модель…" : "Объяснить через LLM"}
+                  </button>
+                )}
+                <details>
+                  <summary>Мнения экспертов и прогноз</summary>
+                  <p>
+                    Среднее изменение относительно сценария без вмешательства.
+                    Для населения указаны жители, для остальных показателей —
+                    процентные пункты.
+                  </p>
+                  {analysis.reports.map((r) => (
+                    <div className="opinion" key={r.i}>
+                      <b>
+                        {r.name} · {r.vote}
+                      </b>
+                      <div>
+                        Среднее изменение {r.delta > 0 ? "+" : ""}
+                        {fmt(r.delta)} {r.i ? "п. п." : "чел."}
+                      </div>
+                      <div>
+                        На 30-й день {fmt(analysis.end.baseline[r.i])} →{" "}
+                        {fmt(analysis.end.scenario[r.i])}
+                        {metrics[r.i][2]}
+                      </div>
+                      {r.risk && (
+                        <div>
+                          Минимум {fmt(r.worst)} ниже порога {fmt(r.floor)}.
+                        </div>
+                      )}
+                      {r.mitigation && (
+                        <div>
+                          Компенсация — «{r.mitigation.label}» (+
+                          {fmt(r.mitigation.gain)}).
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </details>
+              </section>
+            </>
+          )}
         </section>
       </div>
     </>
@@ -191,7 +302,7 @@ export default function Workspace(props) {
         <aside className="panel">
           <h1>Карта города</h1>
           {picker}
-          <p>{metrics[id][6]}</p>
+          <p>{metrics[id][5]}</p>
           {link}
         </aside>
       </div>
@@ -203,10 +314,23 @@ export default function Workspace(props) {
       ) : (
         <>
           <h1>Дашборд</h1>
-          <p>Показатели учебной модели за последние 16 дней</p>
-          <Stats numbers={numbers} />
+          <div className="sim">
+            <p aria-live="polite">День {props.day} · Последние 16 дней</p>
+            <div>
+              {[1, 7, 30].map((days, j) => (
+                <button
+                  disabled={props.busy}
+                  key={days}
+                  onClick={() => props.change({ type: "advance", days })}
+                >
+                  {["+1 день", "+7 дней", "+30 дней"][j]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Stats numbers={numbers} history={props.history} />
           <div className="grid">
-            <Chart key={id} id={id} value={numbers[id]} />
+            <Chart key={id} id={id} history={props.history} />
             <section className="panel">
               {picker}
               {link}
