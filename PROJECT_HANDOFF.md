@@ -9,7 +9,7 @@
 | `main` | Последняя проверенная версия |
 | `citymind-v2` | Ветка разработки 2.0 |
 | [`v1.0.0`](https://github.com/eldarqwerty/CityMind/tree/v1.0.0) | Первая версия на Vite и Express |
-| Vercel | Проект `citymind`, команда `eldarqwerty121-2148`. Production первой версии: `dpl_54d8roLDCfYGc4vELSF8FAzfv8K2` |
+| Vercel | Проект `citymind`, команда `eldarqwerty121-2148`. Production 2.0: `dpl_9eqycDkBXKFxS3zSpzQUeWgmaR5d`. Первая версия для отката: `dpl_54d8roLDCfYGc4vELSF8FAzfv8K2` |
 
 ## Публикация
 
@@ -36,6 +36,14 @@ npx vercel deploy --scope eldarqwerty121-2148
 npx vercel deploy --prod --scope eldarqwerty121-2148
 ```
 
+6. Прогоните проверки на опубликованном адресе. Они создадут несколько новых гостевых городов.
+
+```sh
+E2E_URL=https://citymind-omega.vercel.app npm run e2e
+```
+
+Для защищённого Preview добавьте `E2E_SHARE` со значением `_vercel_share` из ссылки общего доступа. Push в GitHub сам по себе не запускает публикацию.
+
 ## Совместимость
 
 - Города 2.0 и 1.0 хранятся под разными ключами. Первая версия продолжает читать свои записи через прежние `/api/session`, `/api/state`, `/api/commands`.
@@ -45,7 +53,7 @@ npx vercel deploy --prod --scope eldarqwerty121-2148
 
 ## Откат
 
-В Vercel откройте Deployments, выберите предыдущую исправную публикацию и нажмите Rollback. Данные первой версии не меняются, поэтому возврат к ней безопасен. Откат кода не восстанавливает хранилище. Историю Git не переписывайте.
+В Vercel откройте Deployments, выберите предыдущую исправную публикацию и нажмите Rollback. Данные первой версии не меняются, поэтому возврат к ней безопасен. Но в ней вернётся ошибка: город перестаёт сохраняться после пятой команды. Откат кода не восстанавливает хранилище. Историю Git не переписывайте.
 
 ## Supabase
 
