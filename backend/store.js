@@ -1,6 +1,9 @@
+import { blobStore } from "./blob.js";
 import { createClient } from "@libsql/client";
 import { initial } from "./engine.js";
 export function openStore(env = process.env) {
+  if (!env.TURSO_DATABASE_URL && env.BLOB_READ_WRITE_TOKEN)
+    return blobStore(env.BLOB_READ_WRITE_TOKEN);
   if (env.VERCEL && !/^libsql:\/\//.test(env.TURSO_DATABASE_URL ?? ""))
     throw Error("Vercel requires a remote Turso database");
   const db = createClient({

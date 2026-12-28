@@ -6,7 +6,7 @@ const browser = await chromium.launch({
 });
 const p = await browser.newPage();
 p.setDefaultTimeout(3500);
-const url = "http://127.0.0.1:3100";
+const url = process.env.TEST_URL || "http://127.0.0.1:3100";
 for (const width of [320, 390, 768, 1024, 1152, 1280, 1440, 1920]) {
   await p.setViewportSize({ width, height: 900 });
   for (let path of ["/", "/map"]) {
@@ -61,4 +61,20 @@ await p.waitForFunction(
   () => document.querySelector(".city img")?.naturalWidth > 0,
 );
 console.log("Passed");
+const migrated = await browser.newPage();
+await migrated.addInitScript(() => localStorage.setItem("cm:v1", "[2,3]"));
+await migrated.goto(url + "/council");
+await migrated.getByText("Активных проектов — 2").waitFor({ timeout: 7000 });
+assert.equal(
+  await migrated.evaluate(() => localStorage.getItem("cm:migrated")),
+  "1",
+);
+assert.match(
+  await migrated.locator(".reports p[aria-live]").innerText(),
+  /Локальный расчёт/,
+);
+await migrated.getByRole("button", { name: "Отменить проект" }).click();
+await migrated.getByText("Активных проектов — 1").waitFor();
+await migrated.reload();
+await migrated.getByText("Активных проектов — 1").waitFor();
 await browser.close();

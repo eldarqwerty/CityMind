@@ -223,3 +223,35 @@ test("Server-only Chat Completions over HTTP, failure fallback and shared quota"
   assert.equal((await b("council", data)).mode, "unavailable");
   assert.equal(calls.length, 2);
 });
+test("Private blob storage keeps a command log and conditional writes", async () => {
+  const { blobStore } = await import("../backend/blob.js");
+  const { BlobPreconditionFailedError } = await import("@vercel/blob");
+  const files = new Map();
+  let revision = 0;
+  const store = blobStore("test", {
+    async get(k, opts) {
+      assert.equal(opts.useCache, false);
+      const file = files.get(k);
+      return (
+        file && {
+          stream: new Response(file.body).body,
+          blob: { etag: file.etag },
+        }
+      );
+    },
+    async put(k, body, opts) {
+      assert.equal(opts.access, "private");
+      if (files.get(k)?.etag !== opts.ifMatch)
+        throw new BlobPreconditionFailedError();
+      files.set(k, { body, etag: String(++revision) });
+    },
+  });
+  const { state } = await store.read("foo");
+  const save = () =>
+    store.save("foo", 1, advance(state, 1), { type: "advance", days: 1 });
+  assert.deepEqual((await Promise.all([save(), save()])).sort(), [false, true]);
+  assert.equal((await store.log("foo")).length, 2);
+  assert.equal((await store.read("foo")).state.day, 1);
+  assert.equal(await store.reserve(1), true);
+  assert.equal(await store.reserve(1), false);
+});
