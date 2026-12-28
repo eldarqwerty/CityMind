@@ -1,5 +1,6 @@
 import { BlobPreconditionFailedError, del, get, list, put } from "@vercel/blob";
 import { createClient } from "@libsql/client";
+import { plain, strongTag } from "@/backend/blob.js";
 
 /** Small versioned key-value store. A write succeeds only when the record has not changed since it was read. */
 export interface KV {
@@ -24,17 +25,17 @@ export function memoryKV(): KV {
   };
 }
 
-export function blobKV(token: string): KV {
+export function blobKV(token: string, io = { get, put }): KV {
   const options = { token, access: "private" as const };
   const read: KV["read"] = async (key) => {
-    const r = await get(key + ".json", { ...options, useCache: false });
-    return r?.stream ? { value: await new Response(r.stream).json(), tag: r.blob.etag } : null;
+    const r = await io.get(key + ".json", { ...options, useCache: false, headers: plain });
+    return r?.stream ? { value: await new Response(r.stream).json(), tag: strongTag(r.blob.etag) } : null;
   };
   return {
     read,
     async write(key, value, tag) {
       try {
-        await put(key + ".json", JSON.stringify(value), { ...options, contentType: "application/json", addRandomSuffix: false, ...(tag ? { ifMatch: tag, allowOverwrite: true } : { allowOverwrite: false }) });
+        await io.put(key + ".json", JSON.stringify(value), { ...options, contentType: "application/json", addRandomSuffix: false, ...(tag ? { ifMatch: tag, allowOverwrite: true } : { allowOverwrite: false }) });
         return true;
       } catch (e) {
         if (e instanceof BlobPreconditionFailedError || (!tag && (await read(key)))) return false;

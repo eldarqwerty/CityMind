@@ -1,16 +1,25 @@
 import { get, put, BlobPreconditionFailedError } from "@vercel/blob";
 import { initial } from "./engine.js";
 
+// A compressed answer carries a weak ETag (W/"…"), which never matches in a conditional write.
+// So the file is requested without compression and a weak mark is removed.
+export const plain = { "Accept-Encoding": "identity" };
+export const strongTag = (etag) => etag.replace(/^W\//, "");
+
 // Keep one current state and the last 50 commands together for atomic replacement.
 export function blobStore(token, io = { get, put }) {
   const options = { token, access: "private" };
   const path = (owner) => "cities/" + owner + ".json";
   async function load(key) {
-    const data = await io.get(key, { ...options, useCache: false });
+    const data = await io.get(key, {
+      ...options,
+      useCache: false,
+      headers: plain,
+    });
     if (!data) return null;
     return {
       value: await new Response(data.stream).json(),
-      etag: data.blob.etag,
+      etag: strongTag(data.blob.etag),
     };
   }
   async function replace(key, previous, value) {

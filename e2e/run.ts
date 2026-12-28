@@ -2,6 +2,8 @@
  * Browser checks of a finished build: npm run build && npm run e2e
  * Starts its own server with a temporary database. Groups run in parallel: pages, city, council, scene, classic.
  * npm run e2e -- city scene     runs only the named groups
+ * E2E_URL=https://… npm run e2e  checks a published site. It creates a few guest cities there.
+ * E2E_SHARE holds the share token of a protected Vercel preview
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -11,7 +13,7 @@ import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
 
-const PORT = Number(process.env.E2E_PORT ?? 3217), url = `http://localhost:${PORT}`, dir = mkdtempSync(join(tmpdir(), "citymind-e2e-"));
+const PORT = Number(process.env.E2E_PORT ?? 3217), REMOTE = process.env.E2E_URL?.replace(/\/$/, ""), url = REMOTE ?? `http://localhost:${PORT}`, dir = mkdtempSync(join(tmpdir(), "citymind-e2e-"));
 const SHOTS = "screenshots";
 const problems: string[] = [], done: string[] = [], measured: Record<string, unknown> = {};
 const ok = (text: string) => { done.push(text); console.log("  ok  " + text); };
@@ -25,7 +27,8 @@ async function open(browser: Browser, path: string, o: BrowserContextOptions & {
   const page = await c.newPage();
   page.setDefaultTimeout(15_000);
   page.on("pageerror", (e) => problems.push(`${name}: ${e.message}`));
-  page.on("console", (m) => { if (m.type() === "error" && !/webgl|ERR_INTERNET_DISCONNECTED/i.test(m.text())) problems.push(`${name}: console ${m.text().slice(0, 200)}`); });
+  page.on("console", (m) => { if (m.type() === "error" && !/webgl|ERR_INTERNET_DISCONNECTED/i.test(m.text()) && !m.location().url.includes("vercel.live")) problems.push(`${name}: console ${m.text().slice(0, 200)}`); });
+  if (process.env.E2E_SHARE) await c.request.get(`${url}/?_vercel_share=${process.env.E2E_SHARE}`);
   await page.goto(url + path);
   return page;
 }
@@ -207,13 +210,14 @@ const GROUPS = { pages, city, council, scene, classic };
 async function main() {
   const names = process.argv.slice(2).filter((x): x is keyof typeof GROUPS => x in GROUPS), chosen = names.length ? names : (Object.keys(GROUPS) as (keyof typeof GROUPS)[]);
   mkdirSync(SHOTS, { recursive: true });
-  const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(PORT)], { env: { ...process.env, CITYMIND_DB: join(dir, "test.db"), OPENAI_API_KEY: "" }, stdio: "ignore" });
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium", args: ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  const server = REMOTE ? null : spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(PORT)], { env: { ...process.env, CITYMIND_DB: join(dir, "test.db"), OPENAI_API_KEY: "" }, stdio: "ignore" });
+  const proxy = REMOTE && process.env.HTTPS_PROXY;
+  const browser = await chromium.launch({ ...(proxy ? { proxy: { server: proxy } } : {}), executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium", args: ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
   const started = Date.now();
   try {
-    for (let i = 0; i < 60; i++) { if (await fetch(url + "/api/health").then((r) => r.ok, () => false)) break; await new Promise((r) => setTimeout(r, 250)); }
+    for (let i = 0; !REMOTE && i < 60; i++) { if (await fetch(url + "/api/health").then((r) => r.ok, () => false)) break; await new Promise((r) => setTimeout(r, 250)); }
     await Promise.all(chosen.map((g) => GROUPS[g](browser).catch((e: Error) => { problems.push(`${g}: ${e.message.split("\n").slice(0, 4).join(" ")}`); })));
-  } finally { await browser.close(); server.kill(); rmSync(dir, { recursive: true, force: true }); }
+  } finally { await browser.close(); server?.kill(); rmSync(dir, { recursive: true, force: true }); }
   writeFileSync(SHOTS + "/e2e.json", JSON.stringify({ done, problems, measured }, null, 2));
   for (const p of problems) console.log("  FAIL " + p);
   console.log(`${done.length} checks passed, ${problems.length} problems, ${Math.round((Date.now() - started) / 1000)} s`);

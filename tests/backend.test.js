@@ -235,7 +235,10 @@ test("Private blob storage keeps a command log and conditional writes", async ()
       return (
         file && {
           stream: new Response(file.body).body,
-          blob: { etag: file.etag },
+          // The CDN compresses files above 1 KB and marks their ETag as weak
+          blob: {
+            etag: file.body.length > 1024 ? `W/${file.etag}` : file.etag,
+          },
         }
       );
     },
@@ -243,7 +246,7 @@ test("Private blob storage keeps a command log and conditional writes", async ()
       assert.equal(opts.access, "private");
       if (files.get(k)?.etag !== opts.ifMatch)
         throw new BlobPreconditionFailedError();
-      files.set(k, { body, etag: String(++revision) });
+      files.set(k, { body, etag: `"${++revision}"` });
     },
   });
   const { state } = await store.read("foo");
@@ -252,6 +255,8 @@ test("Private blob storage keeps a command log and conditional writes", async ()
   assert.deepEqual((await Promise.all([save(), save()])).sort(), [false, true]);
   assert.equal((await store.log("foo")).length, 2);
   assert.equal((await store.read("foo")).state.day, 1);
+  for (let v = 2; v < 30; v++)
+    assert.ok(await store.save("foo", v, state, { type: "toggle", id: 0 }));
   assert.equal(await store.reserve(1), true);
   assert.equal(await store.reserve(1), false);
 });
