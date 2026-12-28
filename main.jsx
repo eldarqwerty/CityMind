@@ -117,11 +117,13 @@ function App() {
     [busy, pending] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    request("session", { seed: legacy() }, controller.signal)
+    const seed = legacy();
+    request("session", { seed }, controller.signal)
       .then((data) => {
         set(data);
         try {
-          localStorage.removeItem("cm:v1");
+          if (seed.length && seed.every((id) => data.chosen.includes(id)))
+            localStorage.setItem("cm:migrated", "1");
         } catch {}
       })
       .catch((e) => {

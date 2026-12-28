@@ -1,0 +1,8 @@
+.env*
+*.db*
+.agents
+screenshots
+node_modules
+dist
+tests
+*.log

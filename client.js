@@ -11,6 +11,7 @@ export async function request(endpoint, body, signal) {
 }
 export function legacy() {
   try {
+    if (localStorage.getItem("cm:migrated")) return [];
     const ids = JSON.parse(localStorage.getItem("cm:v1"));
     return Array.isArray(ids)
       ? [0, 1, 2, 3, 4].filter((i) => ids.includes(i))

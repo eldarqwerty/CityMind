@@ -5,7 +5,7 @@ import { City, Stats } from "./ui";
 import { ArrowRight, Check, Plus, Minus, Landmark } from "lucide-react";
 function Chart({ id, history }) {
   const [sample, show] = useState(15);
-  let [name, , unit, color] = metrics[id];
+  let { name, unit, color } = metrics[id];
   const series = history.map((row) => row[id]);
   const low = Math.min(...series),
     high = Math.max(...series);
@@ -26,6 +26,16 @@ function Chart({ id, history }) {
           {unit}
         </b>
       </p>
+      <div className="between">
+        <small>
+          Мин. {fmt(low)}
+          {unit}
+        </small>
+        <small>
+          Макс. {fmt(high)}
+          {unit}
+        </small>
+      </div>
       <svg viewBox="-10 0 620 195" role="img" aria-label={name + " за 16 дней"}>
         {[25, 73, 121, 170].map((h) => (
           <path
@@ -80,7 +90,7 @@ function Chart({ id, history }) {
 function Picker({ select, id, numbers }) {
   return (
     <div className="picker">
-      {metrics.map(([name, , unit, color, Icon], i) => (
+      {metrics.map(({ name, unit, color, Icon }, i) => (
         <button key={i} aria-pressed={id === i} onClick={() => select(i)}>
           <Icon size={20} color={color} />
           {name}
@@ -142,7 +152,7 @@ function Council({
       <div className="grid council">
         <div className="picker">
           {projects.map(([label], i) => {
-            let Icon = metrics[i][4];
+            let Icon = metrics[i].Icon;
             return (
               <button
                 disabled={thinking || busy}
@@ -150,7 +160,7 @@ function Council({
                 aria-pressed={i === id}
                 onClick={() => select(i)}
               >
-                <Icon color={metrics[i][3]} />
+                <Icon color={metrics[i].color} />
                 {label}
                 {chosen.includes(i) && <Check aria-label="Применён" />}
               </button>
@@ -175,7 +185,7 @@ function Council({
           {analysis && (
             <>
               {metrics.map(
-                ([name, , unit], i) =>
+                ({ name, unit }, i) =>
                   future[i] !== numbers[i] && (
                     <div className="row" key={i}>
                       {name}
@@ -242,7 +252,7 @@ function Council({
                       <div>
                         На 30-й день {fmt(analysis.end.baseline[r.i])} →{" "}
                         {fmt(analysis.end.scenario[r.i])}
-                        {metrics[r.i][2]}
+                        {metrics[r.i].unit}
                       </div>
                       {r.risk && (
                         <div>
@@ -302,7 +312,7 @@ export default function Workspace(props) {
         <aside className="panel">
           <h1>Карта города</h1>
           {picker}
-          <p>{metrics[id][5]}</p>
+          <p>{metrics[id].description}</p>
           {link}
         </aside>
       </div>

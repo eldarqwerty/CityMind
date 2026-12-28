@@ -19,7 +19,7 @@ export function City({ select, current }) {
         />
       )}
       {pins.map(([x, y], i) => {
-        const [label, , , color, Icon] = metrics[i];
+        const { name: label, color, Icon } = metrics[i];
         return (
           <button
             key={i}
@@ -53,7 +53,7 @@ export function Stats({ numbers, history }) {
   return (
     <section className="stats" aria-label="Показатели города">
       {[0, 2, 1, 3].map((i) => {
-        let [label, , , color, Icon] = metrics[i],
+        let { name: label, color, Icon } = metrics[i],
           data = history.map((row) => row[i]),
           low = Math.min(...data),
           range = Math.max(...data) - low,
@@ -71,7 +71,7 @@ export function Stats({ numbers, history }) {
             </div>
             <strong>
               {fmt(numbers[i])}
-              {metrics[i][2]}
+              {metrics[i].unit}
             </strong>
             <svg viewBox="0 0 105 60" aria-hidden="true">
               <defs>
