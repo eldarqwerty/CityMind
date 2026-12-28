@@ -42,7 +42,7 @@ export const vehicleMaterial = () => patched("vehicle", { roughness: 0.34, metal
     color: `{ float fres = pow(1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal))), 3.0);
       float dark = 1.0 - smoothstep(0.02, 0.09, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)));
       diffuseColor.rgb = mix(diffuseColor.rgb, uSky, fres * 0.4 + dark * 0.1 * step(vCode.x, 0.5)); }`,
-    glow: `totalEmissiveRadiance += vCode.y > 0.75 ? diffuseColor.rgb * (0.1 + 2.6 * uNight) : vCode.y > 0.25 ? vec3(1.0, 0.03, 0.02) * (0.06 + 0.75 * uNight + 1.5 * vState.x) : vec3(0.0);`,
+    glow: `totalEmissiveRadiance += vCode.y > 0.75 ? diffuseColor.rgb * (0.1 + 5.0 * uNight) : vCode.y > 0.25 ? vec3(1.0, 0.03, 0.02) * (0.06 + 1.1 * uNight + 1.5 * vState.x) : vec3(0.0);`,
   });
 
 /** aState: phase of the step, strength of the swing, tone of the skin, height relative to 1.76 m. aPants is the second colour. */
@@ -66,7 +66,7 @@ export const poleMaterial = () => patched("pole", { roughness: 0.6 }, { head: ""
     else {
       float t = mod(uStreet + vState.x, ${CYCLE.toFixed(1)}), now = t < 5.8 ? 1.0 : t < 6.8 ? 0.6667 : 0.3333;
       float on = step(abs(vCode.y - now), 0.1);
-      totalEmissiveRadiance += diffuseColor.rgb * on * 2.4; diffuseColor.rgb *= 0.25 + 0.75 * on;
+      totalEmissiveRadiance += diffuseColor.rgb * on * 1.7; diffuseColor.rgb *= 0.25 + 0.75 * on;
     }
   }`,
 });
@@ -92,5 +92,30 @@ export function groundMaterial() {
         vec3 c = mix(vec3(1.0, 0.62, 0.3), vec3(1.0, 0.88, 0.68), vS.z) * light * vS.y * uNight;
         gl_FragColor = vec4(c, shadow * vS.x);
       }`,
+  });
+}
+
+/**
+ * Head and tail lamps as points with a smallest size in pixels, so traffic at night is visible from any distance.
+ * aLamp: direction the lamp looks (x, z), 1 for head or 0 for tail, brightness.
+ */
+export function beaconMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uNight: uniforms.uNight, uScale: { value: 900 }, uDpr: { value: 1 } },
+    vertexShader: `attribute vec4 aLamp; uniform float uNight, uScale, uDpr; varying vec3 vC;
+      void main(){
+        vec4 mv = modelViewMatrix * vec4(position, 1.0); float d = -mv.z;
+        vec3 to = normalize(cameraPosition - position);
+        // Bright from the front of the lamp, still visible from the side, dark from behind
+        float facing = smoothstep(-0.35, 0.55, dot(normalize(vec3(aLamp.x, 0.35, aLamp.y)), to));
+        float real = 0.17 * uScale / d;
+        gl_PointSize = clamp(real, 6.5 * uDpr, 30.0 * uDpr);
+        vC = mix(vec3(1.0, 0.07, 0.04), vec3(1.0, 0.9, 0.7), aLamp.z) * facing * aLamp.w * uNight * smoothstep(3.0, 14.0, d) * (1.0 - 0.45 * smoothstep(60.0, 170.0, d));
+        gl_Position = projectionMatrix * mv;
+        gl_Position.z -= 0.0006 * gl_Position.w;
+      }`,
+    fragmentShader: `varying vec3 vC;
+      void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r * 7.0) * 2.4 + 0.5 * pow(max(0.0, 1.0 - r), 2.0); gl_FragColor = vec4(vC * a, 1.0); }`,
   });
 }

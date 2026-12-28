@@ -32,7 +32,7 @@ describe("street traffic", () => {
     const model = new TrafficModel(net, Array.from({ length: 420 }, () => ({ size: 0.4 })), buses);
     expect(model.cars.length).toBeGreaterThan(380);
     const travelled = new Float64Array(model.cars.length);
-    let overlaps = 0, checks = 0;
+    let overlaps = 0, checks = 0, crashes = 0, pairs = 0;
     for (let k = 0; k < 300 * 30; k++) {
       model.step(1 / 30, 0.9);
       model.cars.forEach((c, i) => { travelled[i] += c.v / 30; });
@@ -44,9 +44,14 @@ describe("street traffic", () => {
         const key = c.link * 2 + c.lane;
         lanes.set(key, [...(lanes.get(key) ?? []), c]);
       }
+      // Cars on a crossing do not drive through each other
+      const turning = model.cars.filter((c) => c.turn).map((c) => ({ ...model.pose(c), from: net.links[c.link].from }));
+      turning.forEach((a, i) => { for (const b of turning.slice(i + 1)) if (a.from === b.from) { pairs++; if (Math.hypot(a.x - b.x, a.z - b.z) < 0.15) crashes++; } });
       for (const q of lanes.values()) { q.sort((a, b) => a.s - b.s); for (let i = 1; i < q.length; i++) { checks++; if (q[i].s - q[i - 1].s < (q[i].size + q[i - 1].size) / 2 - 0.03) overlaps++; } }
     }
     expect(overlaps / checks).toBeLessThan(0.01);
+    expect(pairs).toBeGreaterThan(1000);
+    expect(crashes / pairs).toBeLessThan(0.01);
     // Nobody is stuck for good
     expect(Math.min(...travelled)).toBeGreaterThan(15);
   });

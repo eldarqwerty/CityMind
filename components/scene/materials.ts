@@ -45,18 +45,19 @@ function treeGeometry() {
   return out;
 }
 
+// Values that choose a lit window are flat: interpolation errors would turn them into noise
 const VERTEX = /* glsl */ `
 attribute vec4 aFx;
-varying vec4 vFx;
+flat varying vec4 vFx;
 varying vec3 vLocal;
-varying vec3 vFace;`;
+flat varying vec3 vFace;`;
 const FRAGMENT = /* glsl */ `
 uniform float uNight, uHeatMix, uFocus;
 uniform vec3 uSky;
 uniform vec3 uHeat[10];
-varying vec4 vFx;
+flat varying vec4 vFx;
 varying vec3 vLocal;
-varying vec3 vFace;
+flat varying vec3 vFace;
 vec3 gGlow = vec3(0.0);
 float gGlass = 0.0;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }

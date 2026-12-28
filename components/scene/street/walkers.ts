@@ -35,7 +35,7 @@ export class WalkerModel {
       if (l.dx) this.join(id(l.from, 1, s), id(l.to, -1, s), 0); else this.join(id(l.from, s, 1), id(l.to, s, -1), 0);
     }
     this.setBlocked(() => false);
-    this.walkers = Array.from({ length: count }, () => ({ x: 0, z: 0, fromX: 0, fromZ: 0, toX: 0, toZ: 0, corner: -1, came: -1, cell: -1, zebra: 0, pending: -1, speed: 0.11 + this.random.next() * 0.07, phase: this.random.next() * 6, moving: 1, heading: 0, shift: (this.random.next() - 0.5) * 0.07, active: false, size: 0.94 + this.random.next() * 0.12 }));
+    this.walkers = Array.from({ length: count }, () => ({ x: 0, z: 0, fromX: 0, fromZ: 0, toX: 0, toZ: 0, corner: -1, came: -1, cell: -1, zebra: 0, pending: -1, speed: 0.11 + this.random.next() * 0.07, phase: this.random.next() * 6, moving: 1, heading: 0, shift: 0.012 + this.random.next() * 0.022, active: false, size: 0.94 + this.random.next() * 0.12 }));
   }
   private join(a: number, b: number, zebra: 0 | 1 | 2) { this.corners[a].next.push({ to: b, zebra }); this.corners[b].next.push({ to: a, zebra }); }
 
@@ -83,7 +83,9 @@ export class WalkerModel {
   private head(w: Walker, to: number) {
     const c = this.corners[to];
     w.came = w.corner; w.corner = to;
-    w.toX = c.x + w.shift; w.toZ = c.z + w.shift;
+    // Everybody keeps to the right half of the pavement, so people who meet do not walk through each other
+    const from = this.corners[w.came], dx = Math.sign(Math.round((c.x - from.x) * 10)), dz = Math.sign(Math.round((c.z - from.z) * 10));
+    w.toX = c.x - dz * w.shift; w.toZ = c.z + dx * w.shift;
   }
   private turn(w: Walker) {
     const c = this.corners[w.corner], options = c.next.filter((n) => n.to !== w.came);
@@ -116,14 +118,15 @@ export class WalkerModel {
         if (!ways.length) continue;
         to = ways[Math.floor(this.random.next() * ways.length)].to;
         const t = this.random.next(), e = this.corners[to];
-        x = c.x + (e.x - c.x) * t + w.shift; z = c.z + (e.z - c.z) * t + w.shift;
+        x = c.x + (e.x - c.x) * t; z = c.z + (e.z - c.z) * t;
       }
       const d = Math.hypot(x - focus.x, z - focus.z);
       if (d > focus.radius || (rim && i < 16 && d < focus.radius * 0.8)) continue;
       const cx = Math.floor(x + W / 2), cz = Math.floor(z + D / 2);
       if (!inside(cx, cz) || this.random.next() > (crowd[this.layout.districtOf[at(cx, cz)]] ?? 0.5)) continue;
+      if (this.walkers.some((o) => o.active && Math.abs(o.x - x) < 0.07 && Math.abs(o.z - z) < 0.07)) continue;
       Object.assign(w, { x, z, toX: x, toZ: z, corner, came: -1, cell, zebra: 0, pending: -1, active: true });
-      if (cell < 0) this.head(w, to);
+      if (cell < 0) { this.head(w, to); if (Math.abs(w.toX - x) < 0.1) w.x = w.toX; else if (Math.abs(w.toZ - z) < 0.1) w.z = w.toZ; }
       w.heading = Math.atan2(w.toX - x, w.toZ - z);
       return;
     }

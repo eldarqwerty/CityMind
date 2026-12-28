@@ -6,7 +6,7 @@ import { at, Cell, D, W, type Layout } from "@/sim/layout";
 import { hash01 } from "@/sim/rng";
 import { useUI } from "@/lib/ui";
 import { uniforms } from "../materials";
-import { groundMaterial, METRE, personMaterial, poleMaterial, streetModels, streetTime, vehicleMaterial, type StreetModels } from "./models";
+import { beaconMaterial, groundMaterial, METRE, personMaterial, poleMaterial, streetModels, streetTime, vehicleMaterial, type StreetModels } from "./models";
 import { buildNetwork, CYCLE, routeLinks, TrafficModel, type Network } from "./network";
 import { WalkerModel, type Focus } from "./walkers";
 
@@ -15,10 +15,12 @@ const TAXI = new THREE.Color(0xf5b51e), BUS = new THREE.Color(0x1f9d8b);
 const SHIRTS = [0xe8e4da, 0x2f3b4c, 0xb8433a, 0x3c7a8c, 0xd9a441, 0x6b4f7d, 0x4d7a4f, 0x9fb4c7, 0xc97b5a, 0x22262b].map((c) => new THREE.Color(c));
 const PANTS = [0x2b3442, 0x1d2126, 0x59616b, 0x7a6a55, 0x3b4a63, 0x8b8f94].map((c) => new THREE.Color(c));
 const CARS = ["car_sedan", "car_hatch", "car_suv", "car_van", "car_taxi"] as const;
+/** half of the distance between the lamps in metres */
+const LAMPS = 0.62;
 const LENGTH: Record<string, number> = { car_sedan: 4.54, car_hatch: 3.9, car_suv: 4.62, car_van: 5.2, car_taxi: 4.54, bus: 11.66 };
 const PEOPLE = ["person_man", "person_woman", "person_child", "person_student"] as const;
 const TALL = [1.8 / 1.76, 1.68 / 1.76, 1.25 / 1.76, 1.74 / 1.76];
-const MAX = 420;
+const MAX = 420, MOVING = MAX + 40;
 const TIER = {
   low: { cars: 0.25, people: 90, near: 9, walk: 26, poles: 0, parked: 0.4 },
   medium: { cars: 0.6, people: 320, near: 22, walk: 44, poles: 34, parked: 0.75 },
@@ -31,7 +33,7 @@ class Batch {
   readonly state: THREE.InstancedBufferAttribute;
   readonly pants: THREE.InstancedBufferAttribute | null = null;
   n = 0;
-  constructor(geometry: THREE.BufferGeometry, material: THREE.Material, readonly size: number, pants = false) {
+  constructor(name: string, geometry: THREE.BufferGeometry, material: THREE.Material, readonly size: number, pants = false) {
     const g = new THREE.BufferGeometry();
     g.setIndex(geometry.index);
     for (const [name, a] of Object.entries(geometry.attributes)) g.setAttribute(name, a);
@@ -39,6 +41,7 @@ class Batch {
     g.setAttribute("aState", this.state);
     if (pants) g.setAttribute("aPants", (this.pants = new THREE.InstancedBufferAttribute(new Float32Array(size * 3), 3)));
     this.mesh = new THREE.InstancedMesh(g, material, size);
+    this.mesh.name = name;
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(size * 3).fill(1), 3);
     this.mesh.frustumCulled = false;
     for (const a of this.buffers()) a.setUsage(THREE.DynamicDrawUsage);
@@ -64,6 +67,38 @@ class Batch {
     // Shared attributes belong to the loaded models. Without them only the buffers of this batch are released.
     this.mesh.geometry.dispose(); this.mesh.dispose();
   }
+}
+
+/** Lamps of moving cars, four points for each. */
+class Beacons {
+  readonly points: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private place = new THREE.BufferAttribute(new Float32Array(MOVING * 12), 3).setUsage(THREE.DynamicDrawUsage);
+  private lamp = new THREE.BufferAttribute(new Float32Array(MOVING * 16), 4).setUsage(THREE.DynamicDrawUsage);
+  private n = 0;
+  constructor() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", this.place); g.setAttribute("aLamp", this.lamp);
+    this.points = new THREE.Points(g, beaconMaterial());
+    this.points.name = "beacons"; this.points.frustumCulled = false; this.points.renderOrder = 3;
+  }
+  add(x: number, y: number, z: number, dx: number, dz: number, half: number, brake: number) {
+    if (this.n + 4 > MOVING * 4) return;
+    const side = LAMPS * METRE;
+    for (const front of [1, -1]) for (const s of [-side, side]) {
+      this.place.array.set([x + dx * half * front - dz * s, y + 0.06, z + dz * half * front + dx * s], this.n * 3);
+      this.lamp.array.set([dx * front, dz * front, front > 0 ? 1 : 0, front > 0 ? 1 : 0.75 + 0.6 * brake], this.n * 4);
+      this.n++;
+    }
+  }
+  flush(scale: number, dpr: number) {
+    const { geometry, material } = this.points;
+    geometry.setDrawRange(0, this.n);
+    this.points.visible = this.n > 0;
+    material.uniforms.uScale.value = scale; material.uniforms.uDpr.value = dpr;
+    if (this.n) for (const a of [this.place, this.lamp]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; }
+    this.n = 0;
+  }
+  dispose() { this.points.geometry.dispose(); this.points.material.dispose(); }
 }
 
 interface Pole { x: number; z: number; dx: number; dz: number; shift: number }
@@ -128,19 +163,20 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
   const draw = useMemo(() => {
     const vehicle = vehicleMaterial(), person = personMaterial(), pole = poleMaterial(), flat = groundMaterial();
     const square = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    const cars = CARS.map((k) => new Batch(models[k], vehicle, 150)), bus = new Batch(models.bus, vehicle, 60), far = new Batch(models.car_far, vehicle, 1400), busFar = new Batch(models.bus_far, vehicle, 60);
-    const people = PEOPLE.map((k) => new Batch(models[k], person, 260, true)), peopleFar = new Batch(models.person_far, person, TIER.high.people, true);
-    const signals = new Batch(models.signal, pole, world.signals.length), lamps = new Batch(models.lamp, pole, world.lamps.length);
-    const ground = new Batch(square, flat, 3600);
+    const cars = CARS.map((k) => new Batch(k, models[k], vehicle, 150)), bus = new Batch("bus", models.bus, vehicle, 60), far = new Batch("car_far", models.car_far, vehicle, 1400), busFar = new Batch("bus_far", models.bus_far, vehicle, 60);
+    const people = PEOPLE.map((k) => new Batch(k, models[k], person, 260, true)), peopleFar = new Batch("person_far", models.person_far, person, TIER.high.people, true);
+    const signals = new Batch("signal", models.signal, pole, world.signals.length), lamps = new Batch("lamp", models.lamp, pole, world.lamps.length);
+    const ground = new Batch("ground", square, flat, 3600);
     const all = [ground, ...cars, bus, far, busFar, ...people, peopleFar, signals, lamps], group = new THREE.Group();
-    group.add(...all.map((b) => b.mesh));
+    const beacons = new Beacons();
+    group.add(...all.map((b) => b.mesh), beacons.points);
     ground.mesh.renderOrder = 1;
-    return { cars, bus, far, busFar, people, peopleFar, signals, lamps, ground, all, group, dispose() { for (const b of all) b.dispose(); for (const m of [vehicle, person, pole, flat]) m.dispose(); square.dispose(); } };
+    return { cars, bus, far, busFar, people, peopleFar, signals, lamps, ground, beacons, all, group, dispose() { beacons.dispose(); for (const b of all) b.dispose(); for (const m of [vehicle, person, pole, flat]) m.dispose(); square.dispose(); } };
   }, [models, world]);
   useEffect(() => () => draw.dispose(), [draw]);
 
   const scratch = useMemo(() => ({ frustum: new THREE.Frustum(), matrix: new THREE.Matrix4(), sphere: new THREE.Sphere(), look: new THREE.Vector3(), focus: { x: 0, z: 0, radius: 20 } as Focus }), []);
-  useFrame(({ camera }, raw) => {
+  useFrame(({ camera, gl }, raw) => {
     const { traffic, people } = world, tier = useUI.getState().tier, q = TIER[tier], night = uniforms.uNight.value, { frustum, sphere, look, focus } = scratch;
     const dt = calm.current ? 0 : Math.min(raw, 0.05), share = Math.min(1, 0.3 + congestion / 70);
     const running = world.lines + Math.floor(MAX * share * q.cars * (1 - 0.35 * night));
@@ -152,7 +188,7 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
     const reach = Math.min(90, camera.position.y / Math.max(0.05, -look.y));
     focus.x = camera.position.x + look.x * reach; focus.z = camera.position.z + look.z * reach; focus.radius = Math.min(30, Math.max(9, reach * 0.6));
     const walking = reach < q.walk;
-    if (walking) people.step(dt, traffic.time, focus, crowd, Math.floor(q.people * (1 - 0.45 * night)), traffic.busy); else traffic.busy.fill(0);
+    if (walking) people.step(dt, traffic.time, focus, crowd, Math.floor(q.people * Math.min(1, (focus.radius / 24) ** 1.6) * (1 - 0.45 * night)), traffic.busy); else traffic.busy.fill(0);
 
     frustum.setFromProjectionMatrix(scratch.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const seen = (x: number, z: number, r: number) => { sphere.center.set(x, 0.1, z); sphere.radius = r; return frustum.intersectsSphere(sphere); };
@@ -168,14 +204,15 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
       if (!seen(x, z, lights ? size + 0.9 : size)) return;
       const d = away(x, z), y = lift(x, z), near = kind < 0 ? draw.bus : draw.cars[kind], rough = kind < 0 ? draw.busFar : draw.far, length = LENGTH[kind < 0 ? "bus" : CARS[kind]] * METRE;
       (d < q.near && !near.full ? near : rough).add(x, y, z, dx, dz, METRE, paint, lights ? brake : 0);
+      if (lights && night > 0.05) draw.beacons.add(x, y, z, dx, dz, length / 2, brake);
       // The square reaches from the rear of the car to the end of the beams
-      if (d < 75) { const long = length * 2.9; ground.add(x + dx * long * 0.32, y + 0.006, z + dz * long * 0.32, dx, dz, kind < 0 ? 0.62 : 0.46, null, 0.42 * (1 - 0.5 * night), lights ? 0.55 : 0, 1, 0, null, long); }
+      if (d < 75) { const long = length * 2.9; ground.add(x + dx * long * 0.32, y + 0.006, z + dz * long * 0.32, dx, dz, kind < 0 ? 0.62 : 0.46, null, 0.42 * (1 - 0.5 * night), lights ? 0.9 : 0, 1, 0, null, long); }
     };
-    if (night > 0.03 && q.poles) for (const l of world.lamps) if (seen(l.x, l.z, 1.2)) ground.add(l.x + l.dx * 0.18, 0.004, l.z + l.dz * 0.18, 0, 1, 2.1, null, 0, 0.34);
+    if (night > 0.03 && q.poles) for (const l of world.lamps) if (seen(l.x, l.z, 1.2)) ground.add(l.x + l.dx * 0.18, 0.004, l.z + l.dz * 0.18, 0, 1, 2.3, null, 0, 0.5);
     for (let i = 0; i < Math.min(running, traffic.cars.length); i++) {
       const car = traffic.cars[i], p = traffic.pose(car);
       if (car.route) { vehicle(p.x, p.z, p.dx, p.dz, -1, BUS, Number(car.brake), true); continue; }
-      const kind = CARS.findIndex((k) => Math.abs(LENGTH[k] * METRE - car.size) < 1e-6), taxi = kind === 0 && i % 4 === 0;
+      const kind = CARS.findIndex((k) => Math.abs(LENGTH[k] * METRE - car.size) < 1e-6), taxi = kind === 0 && i % 7 === 0;
       vehicle(p.x, p.z, p.dx, p.dz, taxi ? 4 : kind, taxi ? TAXI : PAINT[i % PAINT.length], Number(car.brake), true);
     }
     for (const c of parked) if (c.order < q.parked && away(c.x, c.z) < 80) vehicle(c.x, c.z, 0, c.dir, c.kind, PAINT[c.paint], 0, false);
@@ -197,6 +234,7 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
       for (const l of world.lamps) if (away(l.x, l.z) < q.poles && seen(l.x, l.z, 0.8)) draw.lamps.add(l.x, 0, l.z, l.dx, l.dz, METRE, null);
     }
     for (const b of draw.all) b.flush();
+    draw.beacons.flush(gl.domElement.height * camera.projectionMatrix.elements[5] * 0.5, gl.getPixelRatio());
   });
   return <primitive object={draw.group} />;
 }

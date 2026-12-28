@@ -46,7 +46,7 @@ export interface Car {
   link: number; lane: number; next: number; nextLane: number;
   /** distance along the link; below zero the car is still turning in from the previous link */
   s: number; v: number; size: number; cruise: number; waited: number; brake: boolean;
-  turn: { x: number; z: number; cx: number; cz: number; length: number } | null;
+  turn: { x: number; z: number; cx: number; cz: number; ex: number; ez: number; length: number; from: number } | null;
   route: number[] | null; step: number;
 }
 
@@ -57,9 +57,12 @@ export class TrafficModel {
   readonly busy: Uint8Array;
   private random = rng(4711);
   private queues: Car[][];
+  /** cars that are on each crossing now */
+  private inside: Car[][];
 
   constructor(readonly net: Network, cars: { size: number }[], buses: { size: number; route: number[]; at: number }[]) {
     this.queues = net.links.map(() => []);
+    this.inside = net.crossings.map(() => []);
     this.busy = new Uint8Array(net.crossings.length * 4);
     // Free places are spread over all lanes first, so nobody starts inside another car
     const places: [number, number, number][] = [];
@@ -97,7 +100,13 @@ export class TrafficModel {
     this.time += dt;
     const { links, crossings } = this.net;
     for (const q of this.queues) q.length = 0;
-    for (let i = 0; i < count; i++) this.queues[this.cars[i].link].push(this.cars[i]);
+    for (const q of this.inside) q.length = 0;
+    for (let i = 0; i < count; i++) {
+      const car = this.cars[i];
+      this.queues[car.link].push(car);
+      // Until the rear has left the crossing
+      if (car.turn) this.inside[links[car.link].from].push(car);
+    }
     for (const q of this.queues) q.sort((a, b) => b.s - a.s);
     for (let i = 0; i < count; i++) {
       const car = this.cars[i], l = links[car.link], queue = this.queues[car.link];
@@ -108,7 +117,8 @@ export class TrafficModel {
         const light = c.lights ? lightAt(c, l.dx !== 0, this.time) : 2;
         // On yellow only cars that can still stop do so
         const stop = light === 0 || (light === 1 && (car.v * car.v) / 7 < line) || (line < 1.5 && car.waited < 25 && (!this.free(car) || this.busy[armOf(l.to, links[car.next].dx, links[car.next].dz)] > 0));
-        if (stop && line > -0.12) room = Math.max(0, line);
+        const wait = stop || (line < 0.35 && this.blocked(car));
+        if (wait && line > -0.12) room = Math.max(0, line);
       }
       const wish = Math.min(car.cruise * pace * (car.turn && car.s < 0 ? 0.6 : 1), Math.sqrt(Math.max(0, 7 * room)));
       const before = car.v;
@@ -117,7 +127,7 @@ export class TrafficModel {
       car.waited = car.v < 0.05 ? car.waited + dt : 0;
       car.s += Math.min(car.v * dt, Math.max(0, room));
       if (car.s >= l.length - car.size / 2 && this.passes(car, room)) this.enter(car);
-      if (car.s >= 0) car.turn = null;
+      if (car.s >= car.size / 2) car.turn = null;
     }
   }
   private passes(car: Car, room: number) { return room > 0.001 && car.s > 0; }
@@ -127,15 +137,44 @@ export class TrafficModel {
     for (const other of this.queues[car.next]) if (other.lane === car.nextLane) last = Math.min(last, other.s - other.size / 2);
     return last > car.size + 0.12;
   }
-  private enter(car: Car) {
+  /** Curve over the crossing: from the present place to the lane of the next street. */
+  private curve(car: Car) {
     const from = this.pose(car), l = this.net.links[car.link], n = this.net.links[car.next], side = n.lanes[car.nextLane];
     const ex = n.x - n.dz * side, ez = n.z + n.dx * side;
-    // Control point of the curve: where both lanes meet. On a straight way it is the middle.
+    // Control point: where both lanes meet. On a straight way it is the middle.
     const same = n.dx === l.dx && n.dz === l.dz, back = n.dx === -l.dx && n.dz === -l.dz;
     const cx = same ? (from.x + ex) / 2 : back ? from.x + l.dx * 0.6 : l.dx ? ex : from.x, cz = same ? (from.z + ez) / 2 : back ? from.z + l.dz * 0.6 : l.dx ? from.z : ez;
     const direct = Math.hypot(ex - from.x, ez - from.z), length = Math.max(0.05, (direct + Math.hypot(cx - from.x, cz - from.z) + Math.hypot(ex - cx, ez - cz)) / 2);
-    car.turn = { x: from.x, z: from.z, cx, cz, length };
-    car.link = car.next; car.lane = car.nextLane; car.s = -length;
+    return { x: from.x, z: from.z, cx, cz, ex, ez, length, from: car.link };
+  }
+  /** Does the way over the crossing meet the rest of the way of a car that is already there? Whoever is inside never waits, so nobody blocks for ever. */
+  private blocked(car: Car) {
+    const others = this.inside[this.net.links[car.link].to];
+    if (!others.length) return false;
+    const mine = this.curve(car), at = (c: { x: number; z: number; cx: number; cz: number; ex: number; ez: number }, u: number) => { const w = 1 - u; return [w * w * c.x + 2 * w * u * c.cx + u * u * c.ex, w * w * c.z + 2 * w * u * c.cz + u * u * c.ez]; };
+    for (const o of others) {
+      if (!o.turn) continue; // has just left
+      const p = this.pose(o);
+      if (Math.hypot(p.x - mine.x, p.z - mine.z) < (o.size + car.size) / 2 + 0.06) return true;
+      // Cars from the same street drive one after another or side by side
+      if (o.turn.from === car.link) continue;
+      const rest = Math.max(0, 1 + (o.s - o.size / 2) / o.turn.length), end = o.size / 2;
+      const n = this.net.links[o.link];
+      for (let i = 0; i <= 8; i++) {
+        const [mx, mz] = at(mine, i / 8);
+        for (let k = 0; k <= 8; k++) {
+          const u = rest + (1.12 - rest) * (k / 8), [ox, oz] = u <= 1 ? at(o.turn, u) : [o.turn.ex + n.dx * end, o.turn.ez + n.dz * end];
+          if (Math.abs(mx - ox) < 0.3 && Math.abs(mz - oz) < 0.3 && Math.hypot(mx - ox, mz - oz) < 0.27) return true;
+        }
+      }
+    }
+    return false;
+  }
+  private enter(car: Car) {
+    const turn = this.curve(car);
+    car.turn = turn;
+    car.link = car.next; car.lane = car.nextLane; car.s = -turn.length;
+    this.inside[this.net.links[car.link].from].push(car);
     if (car.route) car.step = (car.step + 1) % car.route.length;
     this.plan(car);
   }

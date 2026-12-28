@@ -18,11 +18,12 @@ import sys
 import bpy  # first: it makes the two modules below available
 import bmesh
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 WHITE, GLASS, BLACK, TRIM = (1, 1, 1), (0.018, 0.028, 0.04), (0.012, 0.012, 0.014), (0.035, 0.037, 0.04)
 RIM, CHROME = (0.42, 0.44, 0.47), (0.5, 0.52, 0.55)
-HEAD, TAIL = (0.95, 0.93, 0.85), (0.45, 0.015, 0.01)
+HEAD, TAIL = (0.6, 0.66, 0.7), (0.45, 0.015, 0.01)
 SHIRT, PANTS, SKIN = 1 / 3, 2 / 3, 1
 
 
@@ -30,7 +31,7 @@ class Model:
     """Collects parts into one mesh with a colour and two codes per face."""
 
     def __init__(self, name):
-        self.name, self.bm = name, bmesh.new()
+        self.name, self.bm, self.shell = name, bmesh.new(), None
         self.col = self.bm.loops.layers.float_color.new("Color")
         self.uv = self.bm.loops.layers.uv.new("UVMap")
 
@@ -47,6 +48,7 @@ class Model:
             edges = [e for e in part.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > 0.5]
             bmesh.ops.bevel(part, geom=edges, offset=bevel, segments=segments, affect="EDGES", profile=0.6)
         bmesh.ops.recalc_face_normals(part, faces=part.faces)
+        self.shell = self.shell or BVHTree.FromBMesh(part)  # the first part of a car is its body
         verts = {p: self.bm.verts.new(p.co) for p in part.verts}
         faces = [self.bm.faces.new([verts[p] for p in f.verts]) for f in part.faces]
         self._paint(faces, color, u, v, smooth)
@@ -157,9 +159,21 @@ def cabin(m, base, roof, posts, u=1):
 
 
 def lamps(m, front, rear, width, zf, zr, w=0.36, h=0.13):
-    for s in (-1, 1):
-        m.add(box(s * (width - w / 2 - 0.05), front - 0.045, zf, w, 0.1, h), HEAD, v=1)
-        m.add(box(s * (width - w / 2 - 0.05), rear + 0.04, zr, w, 0.1, h), TAIL, v=0.5)
+    """Lenses lie on the body: rays find its surface behind every point of a small grid."""
+    for y, z, look, color, code in ((front, zf, 1, HEAD, 1), (rear, zr, -1, TAIL, 0.5)):
+        for s in (-1, 1):
+            grid = []
+            for j in range(3):
+                row = []
+                for i in range(6):
+                    x, height = s * (width - w + w * i / 5), z + h * j / 2 + 0.02 * i / 5
+                    hit = m.shell.ray_cast(Vector((x, -look * 9, height)), Vector((0, look, 0)))[0]
+                    row.append(Vector((x, hit.y - look * 0.035, height)))
+                grid.append(row)
+            for j in range(2):
+                for i in range(5):
+                    q = [grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]]
+                    m.quad(q if s * look > 0 else q[::-1], color, v=code)
 
 
 def details(m, length, width, belt, door_ys, plate=True):
@@ -183,7 +197,7 @@ def sedan(name, sign=False):
                 (1.55, 0.9, 0.18, 0.86, 0.78, 0.98), (2.12, 0.85, 0.22, 0.82, 0.72, 0.94), (2.27, 0.76, 0.34, 0.72, 0.62, 0.8)]), WHITE, 1, smooth=True)
     cabin(m, (-1.12, 1.62, 0.79, 0.76, 0.9), (-0.32, 0.86, 0.61, 0.6, 1.43), (0.06, 0.47, 0.93))
     details(m, 4.54, 0.9, 0.9, (-0.72, 0.05, 1.0))
-    lamps(m, -2.21, 2.22, 0.76, 0.55, 0.66)
+    lamps(m, -2.21, 2.22, 0.79, 0.53, 0.62)
     wheels(m, (-1.38, 1.36), 0.87, 0.32)
     if sign:
         m.add(box(0, 0.2, 1.43, 0.62, 0.2, 0.16, 0.85), (0.95, 0.62, 0.05), v=1)
@@ -213,7 +227,7 @@ def suv():
     for s in (-1, 1):
         m.add(box(s * 0.62, 0.7, 1.72, 0.04, 2.1, 0.06), TRIM)
     lamps(m, -2.24, 2.27, 0.84, 0.75, 0.86, 0.34, 0.16)
-    wheels(m, (-1.42, 1.42), 0.92, 0.38)
+    wheels(m, (-1.42, 1.42), 0.945, 0.38)
     return m.finish()
 
 
@@ -233,7 +247,7 @@ def van():
         pane(m, *[(x, 2.575 - (z - 1.2) * 0.036, z) for x, z in ((s * 0.42 + 0.3, 1.45), (s * 0.42 - 0.3, 1.45), (s * 0.42 - 0.3, 2.05), (s * 0.42 + 0.3, 2.05))], 0.02, 0.03)
     details(m, 5.2, 1.0, 1.15, (-1.5, -0.65))
     lamps(m, -2.54, 2.57, 0.88, 0.76, 0.8, 0.3, 0.2)
-    wheels(m, (-1.75, 1.6), 0.96, 0.36)
+    wheels(m, (-1.75, 1.6), 0.982, 0.36)
     return m.finish()
 
 
