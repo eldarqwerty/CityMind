@@ -204,4 +204,5 @@ export const ui = {
   "toast.badFile": "This file is not a CityMind city.",
   "toast.started": "Construction started.",
   "toast.policy": "The programme is being launched.",
+  "ui.pages": "Pages",
 };

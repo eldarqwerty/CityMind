@@ -58,7 +58,7 @@ export function effectOf(before: CityState, after: CityState, months: number, ke
   const a = advance(before, months, undefined, false).history.at(-1)!, b = advance(after, months, undefined, false).history.at(-1)!;
   return keys.map((key) => ({ key, from: col(a, key), to: col(b, key), delta: col(b, key) - col(a, key) }));
 }
-export const LOWER_IS_BETTER = new Set<RowKey>(["unemployment", "traffic", "housing", "operating", "capital", "emergency", "shortage"]);
+export { LOWER as LOWER_IS_BETTER } from "@/sim/scenario";
 export function rowText(key: RowKey, v: number, f: Formats) {
   if (key === "population" || key === "employed") return f.compact(v);
   if (key === "gdp" || key === "cash" || key === "revenue" || key === "operating" || key === "capital" || key === "emergency" || key === "industry") return f.money(v);

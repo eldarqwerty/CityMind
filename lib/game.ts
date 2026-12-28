@@ -28,6 +28,10 @@ interface Game {
   /** Applies a command at once and sends it to the server. Returns the reason when the rules forbid it. */
   dispatch: (command: Command) => ErrorCode | null;
   setSpeed: (speed: Speed) => void;
+  /** Waits until the server has every command. Returns false when the city lives only in this browser. */
+  settle: () => Promise<boolean>;
+  /** Takes a state that the server has just stored. */
+  adopt: (r: { version: number; state: CityState }) => void;
   toast: (tone: Toast["tone"], key: string, params?: Toast["params"]) => void;
   dismiss: (id: number) => void;
   newCity: (seed: number, name: string) => Promise<void>;
@@ -150,6 +154,11 @@ export const useGame = create<Game>()((set, get) => {
       return null;
     },
     setSpeed: (speed) => set({ speed }),
+    settle: async () => {
+      for (let i = 0; i < 80 && (queue.length || forked || sending) && get().status !== "offline"; i++) { if (sending) await new Promise((r) => setTimeout(r, 100)); else await flush(); }
+      return get().status === "saved" && !queue.length && !forked;
+    },
+    adopt: (r) => adopt(r),
     toast: (tone, key, params) => { const id = ++toastId; set((s) => ({ toasts: [...s.toasts.slice(-2), { id, tone, key, params }] })); setTimeout(() => get().dismiss(id), 5200); },
     dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
     newCity: async (seed, name) => {
@@ -165,7 +174,7 @@ export const useGame = create<Game>()((set, get) => {
     },
     refreshSlots: async () => { try { set({ slots: (await api<{ slots: SlotInfo[] }>("slots")).slots }); } catch { set({ slots: (await localSlots()).map((s) => s.info) }); } },
     saveSlot: async (name) => {
-      for (let i = 0; i < 50 && queue.length && get().status !== "offline"; i++) { if (sending) await new Promise((r) => setTimeout(r, 120)); else await flush(); }
+      await get().settle();
       try { set({ slots: (await api<{ slots: SlotInfo[] }>("slots", "POST", { action: "save", name })).slots }); return true; } catch (e) {
         if (!away(e)) return false;
         const { state } = get(), list = await localSlots();

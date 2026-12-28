@@ -206,4 +206,5 @@ export const ui: Record<keyof typeof source, string> = {
   "toast.badFile": "Этот файл не похож на город CityMind.",
   "toast.started": "Строительство началось.",
   "toast.policy": "Программа запускается.",
+  "ui.pages": "Страницы",
 };

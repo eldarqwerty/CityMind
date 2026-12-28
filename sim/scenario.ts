@@ -132,6 +132,13 @@ export function score(s: CityState, goal: Goal = "balanced") {
   return Math.round(1000 * (focus ? 0.45 * even + 0.55 * n[focus] : even)) / 10;
 }
 
+/** Indicators where a smaller value is better. */
+export const LOWER: ReadonlySet<RowKey> = new Set<RowKey>(["unemployment", "traffic", "housing", "operating", "capital", "emergency", "shortage"]);
+/** The indicator that measures each goal directly. */
+export const GOAL_ROW: Record<Goal, RowKey> = {
+  balanced: "satisfaction", employment: "unemployment", air: "air", traffic: "traffic", education: "education", healthcare: "healthcare", finance: "cash", housing: "housing", growth: "gdp", infrastructure: "infrastructure",
+};
+
 /* ---------- Sensitivity ---------- */
 export const PARAMETERS = [
   ["output", "perWorker"], ["output", "congestion"], ["output", "skill"], ["confidence", "businessTax"], ["transport", "carsPerRoadCell"],

@@ -8,7 +8,7 @@ export interface SlotInfo { id: string; name: string; city: string; month: numbe
 interface Envelope { schema: 2; version: number; state: CityState; applied: string[]; savedAt: string }
 interface SlotIndex { slots: SlotInfo[] }
 export interface Envelop { version: number; state: CityState }
-export type Applied = { ok: true; version: number; digest: string; state: CityState } | { ok: false; status: 409 | 422; error: ErrorCode | "conflict"; version: number };
+export type Applied = { ok: true; version: number; digest: string; state: CityState; repeated?: boolean } | { ok: false; status: 409 | 422; error: ErrorCode | "conflict"; version: number };
 export const MAX_SLOTS = 8, MAX_AUTO = 4;
 
 const now = () => new Date().toISOString();
@@ -27,10 +27,11 @@ export function cities(kv: KV) {
   }
 
   /** Applies commands in order. A repeated request with the same command identifiers changes nothing. */
-  async function apply(owner: string, version: number, commands: { id: string; command: Command }[]): Promise<Applied> {
+  async function apply(owner: string, version: number, commands: { id: string; command: Command }[], onlyRepeat = false): Promise<Applied> {
     const { envelope, tag } = await open(owner);
     const fresh = commands.filter((c) => !envelope.applied.includes(c.id));
-    if (!fresh.length) return { ok: true, version: envelope.version, digest: digest(envelope.state), state: envelope.state };
+    if (!fresh.length) return { ok: true, version: envelope.version, digest: digest(envelope.state), state: envelope.state, repeated: true };
+    if (onlyRepeat) return { ok: false, status: 409, error: "conflict", version: envelope.version };
     if (envelope.version !== version || fresh.length !== commands.length) return { ok: false, status: 409, error: "conflict", version: envelope.version };
     let state = envelope.state;
     for (const { command } of fresh) {
