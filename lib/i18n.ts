@@ -45,7 +45,7 @@ export function formats(locale: Locale) {
     ? ["қаң", "ақп", "нау", "сәу", "мам", "мау", "шіл", "там", "қыр", "қаз", "қар", "жел"]
     : Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat(tag, { month: "short", timeZone: "UTC" }).format(Date.UTC(2027, i, 15)).replace(".", ""));
   return {
-    tag, int: (v: number) => plain.format(v), one: (v: number) => one.format(v), two: (v: number) => two.format(v), money,
+    int: (v: number) => plain.format(v), one: (v: number) => one.format(v), two: (v: number) => two.format(v), money,
     delta: (v: number, digits: 0 | 1 = 1) => { const r = digits ? Math.round(v * 10) / 10 : Math.round(v); return sign(r, (digits ? one : plain).format(Math.abs(r))); },
     moneyDelta: (v: number) => (v > 0 ? "+" : "") + money(v),
     percent: (v: number, digits: 0 | 1 = 0) => (digits ? one : plain).format(v) + "%",

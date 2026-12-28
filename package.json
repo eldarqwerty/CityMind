@@ -3,12 +3,13 @@
   "version": "2.0.0-alpha.1",
   "description": "CityMind: a 3D city simulator with a transparent monthly model and a LangGraph council of advisors",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "node scripts/vendor.mjs && next dev",
+    "build": "node scripts/vendor.mjs && next build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "experiment": "tsx research/council.ts",
     "test:db": "tsx tests/db/run.ts",
     "test:v1": "node --test tests/*.test.js",
     "e2e": "node e2e/run.mjs"

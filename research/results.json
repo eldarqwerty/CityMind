@@ -1,0 +1,184 @@
+{
+  "setup": {
+    "model": 1,
+    "seeds": [
+      101,
+      202,
+      303,
+      404,
+      505,
+      606,
+      707,
+      808
+    ],
+    "warmup": 24,
+    "months": 60,
+    "budget": 80,
+    "worlds": 4,
+    "spread": 0.2,
+    "shards": 4,
+    "questions": [
+      "How can I reduce unemployment?",
+      "How can I improve air quality?",
+      "How can I reduce traffic?",
+      "How can I improve education?",
+      "How can I improve healthcare?"
+    ],
+    "mode": "local rules without a language model"
+  },
+  "summary": {
+    "rules": {
+      "cases": 40,
+      "empty": 0,
+      "cost": 40.6,
+      "goalGain": 13.58,
+      "scoreGain": -0.59,
+      "harmed": 3.65,
+      "debt": 0.3,
+      "ms": 0
+    },
+    "single": {
+      "cases": 40,
+      "empty": 0,
+      "cost": 45.4,
+      "goalGain": 15.81,
+      "scoreGain": -0.5,
+      "harmed": 3.56,
+      "debt": 0.33,
+      "ms": 868
+    },
+    "council": {
+      "cases": 40,
+      "empty": 7,
+      "cost": 44.13,
+      "goalGain": 8.45,
+      "scoreGain": 0.74,
+      "harmed": 2.29,
+      "debt": 0.18,
+      "ms": 2325
+    }
+  },
+  "paired": {
+    "rules": {
+      "goalGain": {
+        "mean": -5.13,
+        "low": -6.48,
+        "high": -3.61
+      },
+      "scoreGain": {
+        "mean": 1.32,
+        "low": 1.02,
+        "high": 1.6
+      },
+      "harmed": {
+        "mean": -1.36,
+        "low": -1.66,
+        "high": -1.07
+      }
+    },
+    "single": {
+      "goalGain": {
+        "mean": -7.37,
+        "low": -9.59,
+        "high": -5
+      },
+      "scoreGain": {
+        "mean": 1.23,
+        "low": 1,
+        "high": 1.46
+      },
+      "harmed": {
+        "mean": -1.27,
+        "low": -1.68,
+        "high": -0.82
+      }
+    }
+  },
+  "byGoal": {
+    "employment": {
+      "rules": {
+        "goalGain": 21.44,
+        "scoreGain": 0.76,
+        "harmed": 5.47
+      },
+      "single": {
+        "goalGain": 30.65,
+        "scoreGain": -0.5,
+        "harmed": 5.41
+      },
+      "council": {
+        "goalGain": 7.01,
+        "scoreGain": 0.47,
+        "harmed": 1.41
+      }
+    },
+    "air": {
+      "rules": {
+        "goalGain": 7.54,
+        "scoreGain": -0.45,
+        "harmed": 3.19
+      },
+      "single": {
+        "goalGain": 7.98,
+        "scoreGain": 0.22,
+        "harmed": 2.72
+      },
+      "council": {
+        "goalGain": 6.25,
+        "scoreGain": 1.44,
+        "harmed": 2.84
+      }
+    },
+    "traffic": {
+      "rules": {
+        "goalGain": 17.26,
+        "scoreGain": -0.51,
+        "harmed": 3.03
+      },
+      "single": {
+        "goalGain": 17.23,
+        "scoreGain": 0.13,
+        "harmed": 3.09
+      },
+      "council": {
+        "goalGain": 15.64,
+        "scoreGain": 1.53,
+        "harmed": 3.06
+      }
+    },
+    "education": {
+      "rules": {
+        "goalGain": 9.18,
+        "scoreGain": -0.79,
+        "harmed": 2.84
+      },
+      "single": {
+        "goalGain": 11.35,
+        "scoreGain": -0.91,
+        "harmed": 3.09
+      },
+      "council": {
+        "goalGain": 7.38,
+        "scoreGain": 0.29,
+        "harmed": 2.47
+      }
+    },
+    "healthcare": {
+      "rules": {
+        "goalGain": 12.47,
+        "scoreGain": -1.96,
+        "harmed": 3.72
+      },
+      "single": {
+        "goalGain": 11.86,
+        "scoreGain": -1.43,
+        "harmed": 3.5
+      },
+      "council": {
+        "goalGain": 5.96,
+        "scoreGain": -0.05,
+        "harmed": 1.69
+      }
+    }
+  }
+}

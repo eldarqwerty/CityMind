@@ -11,3 +11,4 @@ screenshots/
 .next/
 next-env.d.ts
 *.tsbuildinfo
+public/vendor/

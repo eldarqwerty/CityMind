@@ -13,7 +13,6 @@ export function Account() {
   const [email, setEmail] = useState(""), [password, setPassword] = useState(""), [message, setMessage] = useState(""), [busy, setBusy] = useState(false);
   if (!cloudConfigured) return null;
   const submit = async (create: boolean) => { setBusy(true); const r = await c.signIn(email.trim(), password, create); setBusy(false); setPassword(""); setMessage(r === "ok" ? "" : "account." + r); };
-  const when = (iso: string) => new Date(iso).toLocaleString(f.tag, { dateStyle: "medium", timeStyle: "short" });
   return (
     <section data-account className="grid gap-2.5 border-t px-4 py-4"><h3 className="text-sm">{t("account.title")}</h3>
       {!c.user ? (
@@ -30,7 +29,7 @@ export function Account() {
           {c.sync === "choice" && c.remote && city ? (
             <div role="alert" className="grid gap-2 rounded-md border border-warn/50 p-3 text-[13px]"><p>{t("account.choice", { cloud: `${c.remote.name}, ${f.date(c.remote.month)}`, local: `${city.name}, ${f.date(city.month)}` })}</p><Button onClick={() => void c.choose("cloud")}><CloudDownload size={15} />{t("account.useCloud")}</Button><Button onClick={() => void c.choose("local")}><CloudUpload size={15} />{t("account.useLocal")}</Button></div>
           ) : null}
-          {c.saves.length ? <ul className="grid gap-0.5">{c.saves.map((s) => <li key={s.slot} className="flex items-center gap-1 py-1"><div className="mr-auto min-w-0"><span className="block truncate text-[13px]">{s.title || s.name}</span><span className="num block text-xs text-muted">{f.date(s.month)} · {when(s.updated_at)}</span></div><IconButton label={t("save.restore", { name: s.title || s.name })} onClick={async () => { const ok = await c.restore(s.slot); toast(ok ? "good" : "bad", ok ? "toast.loaded" : "toast.loadFailed"); }}><CloudDownload size={16} /></IconButton><IconButton label={t("save.delete", { name: s.title || s.name })} onClick={() => void c.remove(s.slot)}><Trash2 size={16} /></IconButton></li>)}</ul> : null}
+          {c.saves.length ? <ul className="grid gap-0.5">{c.saves.map((s) => <li key={s.slot} className="flex items-center gap-1 py-1"><div className="mr-auto min-w-0"><span className="block truncate text-[13px]">{s.title || s.name}</span><span className="num block text-xs text-muted">{f.date(s.month)} · {f.stamp(s.updated_at)}</span></div><IconButton label={t("save.restore", { name: s.title || s.name })} onClick={async () => { const ok = await c.restore(s.slot); toast(ok ? "good" : "bad", ok ? "toast.loaded" : "toast.loadFailed"); }}><CloudDownload size={16} /></IconButton><IconButton label={t("save.delete", { name: s.title || s.name })} onClick={() => void c.remove(s.slot)}><Trash2 size={16} /></IconButton></li>)}</ul> : null}
           <div className="flex flex-wrap gap-2"><Button onClick={async () => { const ok = await c.saveCopy(f.date(city!.month)); toast(ok ? "good" : "bad", ok ? "toast.saved" : "account.error"); }}><CloudUpload size={15} />{t("account.saveCopy")}</Button><Button onClick={() => void c.signOut()}>{t("account.signOut")}</Button></div>
         </>
       )}
