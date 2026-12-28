@@ -5,7 +5,8 @@ import { en, type Dictionary, type Key } from "@/i18n/en";
 export const LOCALES = ["en", "ru", "kk"] as const;
 export type Locale = (typeof LOCALES)[number];
 export const LOCALE_NAME: Record<Locale, string> = { en: "English", ru: "Русский", kk: "Қазақша" };
-const TAG: Record<Locale, string> = { en: "en-US", ru: "ru-RU", kk: "kk-KZ" };
+/** Browsers without Kazakh formats use the Russian ones, which write numbers in the same way. */
+const TAG: Record<Locale, string[]> = { en: ["en-US"], ru: ["ru-RU"], kk: ["kk-KZ", "ru-RU"] };
 const LOAD: Record<Locale, () => Promise<Dictionary>> = {
   en: async () => en, ru: () => import("@/i18n/ru").then((m) => m.ru), kk: () => import("@/i18n/kk").then((m) => m.kk),
 };

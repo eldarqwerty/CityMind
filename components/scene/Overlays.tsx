@@ -18,7 +18,7 @@ export function topOf(b: SceneBuilding) {
 
 /** Translucent district plates and borders. Heat colours go to the plates and, through a uniform, to every facade. */
 export function DistrictOverlay({ layout, colors, show }: { layout: Layout; colors: string[] | null; show: boolean }) {
-  const selection = useUI((s) => s.selection), hover = useUI((s) => s.hover);
+  const selection = useUI((s) => s.selection), hover = useUI((s) => s.hover), entering = useUI((s) => s.entering);
   const plates = useMemo(() => layout.districts.map((d) => {
     const pos: number[] = [];
     for (const r of d.rects) {
@@ -73,7 +73,7 @@ export function DistrictOverlay({ layout, colors, show }: { layout: Layout; colo
             <meshBasicMaterial color={colors ? colors[i] : "#3984ff"} transparent opacity={colors ? (active ? 0.72 : 0.56) : 0.12} depthWrite={false} polygonOffset polygonOffsetFactor={-2} />
           </mesh>
         ) : null}
-        {active ? <mesh geometry={borders[i]} material={fence} renderOrder={3} /> : null}
+        {active || entering ? <mesh geometry={borders[i]} material={fence} renderOrder={3} /> : null}
       </group>
     );
   });

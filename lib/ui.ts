@@ -8,7 +8,7 @@ export type Light = "day" | "sunset" | "night" | "auto";
 export type Quality = "low" | "medium" | "high" | "auto";
 export type CameraCommand =
   | { type: "focus"; x: number; z: number; distance: number }
-  | { type: "reset" | "top" | "iso" | "enter" }
+  | { type: "reset" | "top" | "iso" | "home" }
   | { type: "zoom" | "rotate"; by: number };
 export const SECTIONS = ["overview", "construction", "economy", "population", "transport", "environment", "services", "council", "scenarios", "history", "settings"] as const;
 export type Section = (typeof SECTIONS)[number];
@@ -30,6 +30,8 @@ interface UI {
   view: "3d" | "2d";
   webgl: boolean;
   chrome: boolean;
+  /** true for the first seconds after the start button of the front page */
+  entering: boolean;
   section: Section | null;
   camera: (CameraCommand & { n: number }) | null;
   ghosts: Ghost[];
@@ -44,7 +46,7 @@ interface UI {
 }
 export const useUI = create<UI>()((set, get) => ({
   selection: null, hover: null, tool: null, rot: 0, cell: null, pinned: null, roadStart: null, layer: null,
-  light: "sunset", quality: "auto", view: "3d", webgl: true, chrome: true, section: null, camera: null, ghosts: [],
+  light: "sunset", quality: "auto", view: "3d", webgl: true, chrome: true, entering: false, section: null, camera: null, ghosts: [],
   assistant: false, draft: "", tier: "high",
   set: (patch) => set(patch),
   fly: (command) => set({ camera: { ...command, n: (get().camera?.n ?? 0) + 1 } }),

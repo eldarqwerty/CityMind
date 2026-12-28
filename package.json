@@ -9,7 +9,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "experiment": "tsx research/council.ts",
+    "experiment": "tsx research/council.ts && tsx research/sample.ts",
     "test:db": "tsx tests/db/run.ts",
     "test:v1": "node --test tests/*.test.js",
     "e2e": "node e2e/run.mjs"

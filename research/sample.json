@@ -1,0 +1,273 @@
+{
+  "question": "council.example.1",
+  "title": {
+    "key": "council.title.balance"
+  },
+  "steps": [
+    {
+      "key": "council.step.policy",
+      "params": {
+        "name": {
+          "key": "policy.diversification"
+        }
+      }
+    },
+    {
+      "key": "council.step.policy",
+      "params": {
+        "name": {
+          "key": "policy.smartTraffic"
+        }
+      }
+    },
+    {
+      "key": "council.step.fund",
+      "params": {
+        "name": {
+          "key": "fund.grants"
+        },
+        "value": {
+          "money": 2.25
+        }
+      }
+    }
+  ],
+  "cost": 46,
+  "outcomes": [
+    {
+      "key": "council.fact",
+      "params": {
+        "name": {
+          "key": "row.gdp"
+        },
+        "change": {
+          "row": "gdp",
+          "value": 973.609,
+          "delta": true
+        }
+      }
+    },
+    {
+      "key": "council.fact",
+      "params": {
+        "name": {
+          "key": "row.population"
+        },
+        "change": {
+          "row": "population",
+          "value": 14470,
+          "delta": true
+        }
+      }
+    },
+    {
+      "key": "council.fact",
+      "params": {
+        "name": {
+          "key": "row.traffic"
+        },
+        "change": {
+          "row": "traffic",
+          "value": -4.175,
+          "delta": true
+        }
+      }
+    },
+    {
+      "key": "council.fact",
+      "params": {
+        "name": {
+          "key": "row.unemployment"
+        },
+        "change": {
+          "row": "unemployment",
+          "value": -1.731,
+          "delta": true
+        }
+      }
+    },
+    {
+      "key": "council.fact",
+      "params": {
+        "name": {
+          "key": "row.housing"
+        },
+        "change": {
+          "row": "housing",
+          "value": 2.051,
+          "delta": true
+        }
+      }
+    },
+    {
+      "key": "council.fact",
+      "params": {
+        "name": {
+          "key": "row.cash"
+        },
+        "change": {
+          "row": "cash",
+          "value": -53.817,
+          "delta": true
+        }
+      }
+    }
+  ],
+  "risks": [
+    {
+      "key": "council.risk.pollution",
+      "params": {
+        "district": {
+          "key": "district.ironworks"
+        },
+        "value": 99
+      }
+    },
+    {
+      "key": "council.risk.traffic",
+      "params": {
+        "district": {
+          "key": "district.greenbank"
+        },
+        "value": 79
+      }
+    }
+  ],
+  "recommended": true,
+  "votes": [
+    {
+      "agent": "economy",
+      "vote": "support",
+      "severe": false,
+      "facts": [
+        {
+          "key": "council.fact",
+          "params": {
+            "name": {
+              "key": "row.gdp"
+            },
+            "change": {
+              "row": "gdp",
+              "value": 973.609,
+              "delta": true
+            }
+          }
+        },
+        {
+          "key": "council.fact",
+          "params": {
+            "name": {
+              "key": "row.unemployment"
+            },
+            "change": {
+              "row": "unemployment",
+              "value": -1.731,
+              "delta": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "agent": "environment",
+      "vote": "support",
+      "severe": false,
+      "facts": [
+        {
+          "key": "council.fact",
+          "params": {
+            "name": {
+              "key": "row.air"
+            },
+            "change": {
+              "row": "air",
+              "value": 0.683,
+              "delta": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "agent": "finance",
+      "vote": "oppose",
+      "severe": false,
+      "facts": [
+        {
+          "key": "council.fact",
+          "params": {
+            "name": {
+              "key": "row.cash"
+            },
+            "change": {
+              "row": "cash",
+              "value": -53.817,
+              "delta": true
+            }
+          }
+        },
+        {
+          "key": "council.fact.minCash",
+          "params": {
+            "value": {
+              "money": 134
+            }
+          }
+        }
+      ]
+    },
+    {
+      "agent": "infrastructure",
+      "vote": "support",
+      "severe": false,
+      "facts": [
+        {
+          "key": "council.fact",
+          "params": {
+            "name": {
+              "key": "row.traffic"
+            },
+            "change": {
+              "row": "traffic",
+              "value": -4.175,
+              "delta": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "agent": "social",
+      "vote": "neutral",
+      "severe": false,
+      "facts": [
+        {
+          "key": "council.fact",
+          "params": {
+            "name": {
+              "key": "row.satisfaction"
+            },
+            "change": {
+              "row": "satisfaction",
+              "value": 0.684,
+              "delta": true
+            }
+          }
+        },
+        {
+          "key": "council.fact",
+          "params": {
+            "name": {
+              "key": "row.healthcare"
+            },
+            "change": {
+              "row": "healthcare",
+              "value": -2.128,
+              "delta": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

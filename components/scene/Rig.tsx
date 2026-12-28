@@ -57,6 +57,7 @@ export function Rig({ mode }: { mode: SceneMode }) {
     if (!command || !controls.current) return;
     if (command.type === "focus") fly({ x: command.x - W / 2, z: command.z - D / 2, distance: command.distance, polar: 0.92 });
     else if (command.type === "reset") fly({ ...HOME, distance: HOME.distance * (narrow ? 1.35 : 1) });
+    else if (command.type === "home") fly({ ...LANDING, distance: LANDING.distance * (narrow ? 1.35 : 1) }, 1.4);
     else if (command.type === "top") fly({ ...TOP, distance: TOP.distance * (narrow ? 1.5 : 1) });
     else if (command.type === "iso") fly(ISO);
     else if (command.type === "zoom") fly({ distance: THREE.MathUtils.clamp(pose().distance * command.by, 7, 150) }, 0.35);

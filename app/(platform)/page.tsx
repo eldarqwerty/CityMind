@@ -1,1 +1,5 @@
-export default function Home() { return <main id="main" />; }
+import { Landing } from "@/components/landing/Landing";
+
+export default function Home() {
+  return <Landing />;
+}

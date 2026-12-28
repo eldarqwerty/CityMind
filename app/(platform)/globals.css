@@ -72,6 +72,9 @@
   .district-label:hover, .district-label[data-active="true"] { background: rgb(29 78 170 / 0.88); border-color: var(--color-cyan); }
   .sheet { animation: sheet 0.28s var(--ease-out); }
 }
+main[data-entering] > :not(h1) { animation: arrive 0.6s var(--ease-out) 2.1s both; }
+main[data-entering] > header { animation-delay: 1.4s; }
+@keyframes arrive { from { opacity: 0; } }
 @keyframes sheet { from { opacity: 0; transform: translateY(8px); } }
 @keyframes pulse-line { to { stroke-dashoffset: -24; } }
 .react-flow { --xy-background-color: transparent; }

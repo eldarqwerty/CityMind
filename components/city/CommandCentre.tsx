@@ -54,14 +54,16 @@ function Alerts() {
 
 export function CommandCentre() {
   const loaded = useGame((s) => !!s.state);
-  const { chrome, section, tool, selection, assistant, set } = useUI();
+  const { chrome, section, tool, selection, assistant, entering, set } = useUI();
   const { t } = useT();
   useClock();
   useKeys();
+  // After the front page the camera arrives first, then district borders, figures and controls
+  useEffect(() => { if (!entering) return; const id = setTimeout(() => set({ entering: false }), 3300); return () => clearTimeout(id); }, [entering, set]);
   if (!loaded) return <main id="main" className="relative grid min-h-svh place-items-center"><div className="flex items-center gap-3 text-soft" role="status"><Logo />{t("ui.loading")}</div></main>;
   const right = !!(tool || selection);
   return (
-    <main id="main" className="pointer-events-none fixed inset-0 z-10 [&>*]:pointer-events-auto">
+    <main id="main" data-entering={entering || undefined} className="pointer-events-none fixed inset-0 z-10 [&>*]:pointer-events-auto">
       <h1 className="sr-only">{t("city.title")}</h1>
       {chrome ? (
         <>

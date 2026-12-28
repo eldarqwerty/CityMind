@@ -26,10 +26,10 @@ export function CityStage({ mode }: { mode: SceneMode }) {
   const [wanted, setWanted] = useState(mode !== "idle");
   if (mode !== "idle" && !wanted) setWanted(true);
   useEffect(() => { if (!hasWebGL()) useUI.setState({ webgl: false }); }, []);
-  // The landing scene rests while the reader is further down the page
+  // The landing scene is visible at the top and behind the last section, between them it rests
   useEffect(() => {
     if (mode !== "landing") return;
-    const check = () => setAway(scrollY > innerHeight * 1.05);
+    const check = () => setAway(scrollY > innerHeight * 1.05 && scrollY + innerHeight * 2.2 < document.documentElement.scrollHeight);
     addEventListener("scroll", check, { passive: true });
     return () => { removeEventListener("scroll", check); setAway(false); };
   }, [mode]);
@@ -51,7 +51,7 @@ export function CityStage({ mode }: { mode: SceneMode }) {
   };
   const flat = !webgl || (view === "2d" && mode === "city");
   return (
-    <div className={cn("fixed inset-0", mode === "landing" ? "-z-10" : "z-0", mode === "idle" && "invisible")} aria-hidden={mode !== "city"} inert={mode === "idle"} data-stage={flat ? "2d" : ready ? "3d" : "loading"}>
+    <div className={cn("fixed inset-0 z-0", mode === "idle" && "invisible")} aria-hidden={mode === "idle"} inert={mode === "idle"} data-stage={flat ? "2d" : ready ? "3d" : "loading"}>
       {flat && mode !== "idle" ? <CityMap2D {...props} interactive={mode === "city"} /> : null}
       {webgl ? (
         <div className={cn("size-full transition-opacity duration-700", !ready && "opacity-0", flat && "hidden")}>
