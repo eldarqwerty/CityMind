@@ -11,7 +11,7 @@ import { useT } from "@/lib/i18n";
 import { useRich } from "@/lib/rich";
 import { rowText } from "@/lib/view";
 import { PageHeader } from "../PageHeader";
-import { cn, Segmented } from "../ui";
+import { cn, Segmented, TableBox } from "../ui";
 import { Composer, DecisionBar, Examples, Failure, ModeBadge, ProposalCard, VoteMark } from "./parts";
 import { AGENT_ICON } from "./icons";
 
@@ -78,8 +78,8 @@ function ReportView() {
           <div><h3>{t("report.environmental")}</h3>{list(final.environmental)}</div><div><h3>{t("report.risks")}</h3>{final.risks.length ? list(final.risks) : <p className="text-soft">{t("critic.none")}</p>}</div>
         </div>
         <div><h3 className="mb-2 text-sm">{t("report.disagreements")}</h3>
-          <div className="scroll"><table className="w-full min-w-[520px] text-[13px]"><thead className="text-xs text-muted"><tr><th className="py-1.5 text-left font-normal">{t("report.option")}</th>{agents.map((r) => <th key={r.agent} className="px-2 py-1.5 text-left font-normal">{t("agent.short." + r.agent)}</th>)}</tr></thead>
-            <tbody>{c.proposals.map((x) => <tr key={x.id} className="border-t"><th scope="row" className="py-2 pr-3 text-left font-normal">{text(x.title)}</th>{agents.map((r) => { const a = r.assessments.find((y) => y.proposal === x.id); return <td key={r.agent} className="px-2">{a ? <VoteMark vote={a.vote} severe={a.severe} /> : null}</td>; })}</tr>)}</tbody></table></div>
+          <TableBox label={t("report.title")}><table className="w-full min-w-[520px] text-[13px]"><thead className="text-xs text-muted"><tr><th className="py-1.5 text-left font-normal">{t("report.option")}</th>{agents.map((r) => <th key={r.agent} className="px-2 py-1.5 text-left font-normal">{t("agent.short." + r.agent)}</th>)}</tr></thead>
+            <tbody>{c.proposals.map((x) => <tr key={x.id} className="border-t"><th scope="row" className="py-2 pr-3 text-left font-normal">{text(x.title)}</th>{agents.map((r) => { const a = r.assessments.find((y) => y.proposal === x.id); return <td key={r.agent} className="px-2">{a ? <VoteMark vote={a.vote} severe={a.severe} /> : null}</td>; })}</tr>)}</tbody></table></TableBox>
           {c.conflicts.length ? <ul className="mt-2 grid gap-1 text-[13px] text-soft">{c.conflicts.map((x) => <li key={x.proposal}>{text(c.proposals.find((y) => y.id === x.proposal)?.title ?? { raw: x.proposal })}. {text(x.about)}</li>)}</ul> : null}
         </div>
       </div>

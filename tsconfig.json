@@ -36,6 +36,7 @@
     "app",
     "components",
     "research",
+    "e2e",
     "lib",
     "sim",
     "i18n",

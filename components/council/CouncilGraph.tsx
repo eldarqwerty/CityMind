@@ -59,7 +59,7 @@ export default function CouncilGraph({ agent, onAgent }: { agent: AgentId; onAge
     if (id === "disagreements" && conflicts.some((c) => c.severe)) return "conflict";
     return "completed";
   };
-  const nodes = (Object.keys(PLACE) as (keyof typeof PLACE)[]).map((id): StepNode => ({ id, type: "step", position: { x: PLACE[id][0], y: PLACE[id][1] }, data: { id, status: status(id), ms: live[id]?.ms ?? 0, agent: AGENTS[id] }, selected: AGENTS[id] === agent, draggable: false, connectable: false, selectable: !!AGENTS[id], focusable: !!AGENTS[id], ariaLabel: t(AGENTS[id] ? "agent." + AGENTS[id] : "node." + id) }));
+  const nodes = (Object.keys(PLACE) as (keyof typeof PLACE)[]).map((id): StepNode => ({ id, type: "step", position: { x: PLACE[id][0], y: PLACE[id][1] }, data: { id, status: status(id), ms: live[id]?.ms ?? 0, agent: AGENTS[id] }, selected: AGENTS[id] === agent, draggable: false, connectable: false, selectable: !!AGENTS[id], focusable: !!AGENTS[id], ariaRole: "group", ariaLabel: t(AGENTS[id] ? "agent." + AGENTS[id] : "node." + id) }));
   const edges = useMemo(() => LINKS.map(([a, b, out, into, back]): Edge => {
     const from = live[a], to = live[b], active = to?.status === "running" && from?.status === "done", passed = !!from && !!to && from.status === "done" && to.status !== "idle";
     const color = active ? "#49c6ff" : passed ? "#2f7f6a" : "#26344a";

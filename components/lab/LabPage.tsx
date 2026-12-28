@@ -14,7 +14,7 @@ import { loadCustom, saveCustom, strategyOf, useScenarios, useSensitivity, type 
 import type { LabResult } from "@/lib/lab.worker";
 import { deltaText, LOWER_IS_BETTER, rowText } from "@/lib/view";
 import { PageHeader } from "../PageHeader";
-import { Button, cn, IconButton, Segmented } from "../ui";
+import { Button, cn, IconButton, Segmented, TableBox } from "../ui";
 import type { Serie } from "../ui/TrendChart";
 import { StrategyEditor, useActionText } from "./StrategyEditor";
 
@@ -111,17 +111,17 @@ function Lab({ live }: { live: CityState }) {
 
           <section className="mt-10">
             <div className="mb-2 flex items-center justify-between gap-3"><h2 className="text-base">{t("lab.table", { n: months / 12 })}</h2><div className="flex gap-2">{user ? <Button onClick={snapshot}><CloudUpload size={15} />{t("lab.snapshotSave")}</Button> : null}<Button onClick={exportCsv}><Download size={15} />CSV</Button></div></div>
-            <div className="scroll"><table data-results className="w-full min-w-[760px] text-[13px]"><thead className="text-xs text-muted"><tr><th className="py-2 text-left font-normal">{t("lab.metric")}</th>{shown.map((r) => <th key={r.id} className="px-2 py-2 text-right font-normal"><span className="inline-flex items-center gap-1.5">{Swatch(r.id)}{name(r.id)}</span></th>)}</tr></thead>
-              <tbody>{METRICS.map((k) => <tr key={k} className="border-t"><th scope="row" className="py-2 pr-3 text-left font-normal">{t("row." + k)}</th>{shown.map((r) => { const d = last(r, k) - last(base, k), good = LOWER_IS_BETTER.has(k) ? d < 0 : d > 0, flat = deltaText(k, d, f).replace(/[^1-9]/g, "") === ""; return <td key={r.id} className="num px-2 text-right">{rowText(k, last(r, k), f)}{r === base ? null : <span className={cn("block text-xs", flat ? "text-muted" : good ? "text-good" : "text-[#fca5a5]")}>{deltaText(k, d, f)}</span>}</td>; })}</tr>)}</tbody></table></div>
+            <TableBox label={t("lab.title")}><table data-results className="w-full min-w-[760px] text-[13px]"><thead className="text-xs text-muted"><tr><th className="py-2 text-left font-normal">{t("lab.metric")}</th>{shown.map((r) => <th key={r.id} className="px-2 py-2 text-right font-normal"><span className="inline-flex items-center gap-1.5">{Swatch(r.id)}{name(r.id)}</span></th>)}</tr></thead>
+              <tbody>{METRICS.map((k) => <tr key={k} className="border-t"><th scope="row" className="py-2 pr-3 text-left font-normal">{t("row." + k)}</th>{shown.map((r) => { const d = last(r, k) - last(base, k), good = LOWER_IS_BETTER.has(k) ? d < 0 : d > 0, flat = deltaText(k, d, f).replace(/[^1-9]/g, "") === ""; return <td key={r.id} className="num px-2 text-right">{rowText(k, last(r, k), f)}{r === base ? null : <span className={cn("block text-xs", flat ? "text-muted" : good ? "text-good" : "text-[#fca5a5]")}>{deltaText(k, d, f)}</span>}</td>; })}</tr>)}</tbody></table></TableBox>
           </section>
 
           <section className="mt-10">
             <h2 className="mb-2 text-base">{t("lab.costs")}</h2>
-            <div className="scroll"><table data-costs className="w-full min-w-[760px] text-[13px]"><thead className="text-xs text-muted"><tr>{["scenario", "spent", "running", "income", "budget", "score", "price"].map((k, i) => <th key={k} className={cn("px-2 py-2 font-normal", i ? "text-right" : "pl-0 text-left")}>{t("cost." + k)}</th>)}</tr></thead>
+            <TableBox label={t("lab.title")}><table data-costs className="w-full min-w-[760px] text-[13px]"><thead className="text-xs text-muted"><tr>{["scenario", "spent", "running", "income", "budget", "score", "price"].map((k, i) => <th key={k} className={cn("px-2 py-2 font-normal", i ? "text-right" : "pl-0 text-left")}>{t("cost." + k)}</th>)}</tr></thead>
               <tbody>{shown.filter((r) => r !== base).map((r) => {
                 const spent = total(r, "capital") - total(base, "capital"), running = total(r, "operating") - total(base, "operating"), income = total(r, "revenue") - total(base, "revenue"), budget = last(r, "cash") - last(base, "cash"), diff = r.scores.balanced - base.scores.balanced;
                 return <tr key={r.id} className="border-t"><th scope="row" className="py-2 pr-3 text-left font-normal"><span className="flex items-center gap-2">{Swatch(r.id)}{name(r.id)}</span></th><td className="num px-2 text-right">{f.money(spent)}</td><td className="num px-2 text-right">{f.moneyDelta(running)}</td><td className="num px-2 text-right">{f.moneyDelta(income)}</td><td className={cn("num px-2 text-right", budget < 0 ? "text-[#fca5a5]" : "text-good")}>{f.moneyDelta(budget)}</td><td className={cn("num px-2 text-right", diff < 0 ? "text-[#fca5a5]" : "text-good")}>{f.delta(diff)}</td><td className="num px-2 text-right">{diff > 0.05 && budget < 0 ? f.money(-budget / diff) : diff > 0.05 ? t("cost.free") : t("cost.none")}</td></tr>;
-              })}</tbody></table></div>
+              })}</tbody></table></TableBox>
             <p className="mt-2 max-w-[80ch] text-[13px] text-soft">{t("cost.note")}</p>
           </section>
 
@@ -148,9 +148,9 @@ function SensitivityView({ source, years, options, find }: { source: CityState; 
       <div className="mt-3 flex flex-wrap gap-2"><select aria-label={t("cost.scenario")} className="field w-auto" value={id} onChange={(e) => { setId(e.target.value); clear(); }}>{options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select><select aria-label={t("lab.metric")} className="field w-auto" value={key} onChange={(e) => { setKey(e.target.value as RowKey); clear(); }}>{METRICS.map((k) => <option key={k} value={k}>{t("row." + k)}</option>)}</select><Button tone="primary" disabled={busy} onClick={() => run(source, find(id), years * 12, key)}>{t(busy ? "lab.busy" : "sens.run")}</Button></div>
       {failed ? <p role="alert" className="mt-3 text-bad">{t("lab.failed")}</p> : null}
       {result ? (
-        <div className="scroll mt-5"><table data-sensitivity className="w-full min-w-[680px] text-[13px]"><thead className="text-xs text-muted"><tr><th className="py-1.5 text-left font-normal">{t("sens.parameter")}</th><th className="px-2 text-right font-normal">−20%</th><th className="w-[46%] px-2 text-center font-normal">{t("sens.base", { value: rowText(key, result.base, f) })}</th><th className="px-2 text-right font-normal">+20%</th></tr></thead>
+        <TableBox label={t("lab.title")} className="mt-5"><table data-sensitivity className="w-full min-w-[680px] text-[13px]"><thead className="text-xs text-muted"><tr><th className="py-1.5 text-left font-normal">{t("sens.parameter")}</th><th className="px-2 text-right font-normal">−20%</th><th className="w-[46%] px-2 text-center font-normal">{t("sens.base", { value: rowText(key, result.base, f) })}</th><th className="px-2 text-right font-normal">+20%</th></tr></thead>
           <tbody>{result.rows.map((r) => <tr key={r.id} className="border-t"><th scope="row" className="py-1.5 pr-3 text-left font-normal">{t("param." + r.id)}</th><td className="num px-2 text-right text-soft">{deltaText(key, r.low - result.base, f)}</td><td className="px-2"><svg viewBox="-100 0 200 12" preserveAspectRatio="none" className="h-3 w-full" aria-hidden="true">{([[r.low, "#e07b39"], [r.high, "#3984ff"]] as const).map(([v, c], i) => { const w = ((v - result.base) / wide) * 98; return <rect key={c} x={Math.min(0, w)} y={i ? 6.5 : 0} width={Math.abs(w)} height={5} fill={c} />; })}<line x1="0" x2="0" y1="0" y2="12" stroke="#8494ab" strokeWidth="0.6" /></svg></td><td className="num px-2 text-right text-soft">{deltaText(key, r.high - result.base, f)}</td></tr>)}</tbody></table>
-          <p className="mt-2 flex gap-5 text-xs text-soft"><span className="flex items-center gap-1.5"><svg width="12" height="6" aria-hidden="true"><rect width="12" height="6" fill="#e07b39" /></svg>−20%</span><span className="flex items-center gap-1.5"><svg width="12" height="6" aria-hidden="true"><rect width="12" height="6" fill="#3984ff" /></svg>+20%</span></p></div>
+          <p className="mt-2 flex gap-5 text-xs text-soft"><span className="flex items-center gap-1.5"><svg width="12" height="6" aria-hidden="true"><rect width="12" height="6" fill="#e07b39" /></svg>−20%</span><span className="flex items-center gap-1.5"><svg width="12" height="6" aria-hidden="true"><rect width="12" height="6" fill="#3984ff" /></svg>+20%</span></p></TableBox>
       ) : null}
     </section>
   );

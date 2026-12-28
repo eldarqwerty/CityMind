@@ -28,6 +28,10 @@ export function Slider({ label, value, text, onCommit, onInput, ...p }: { label:
     </div>
   );
 }
+/** Wide tables scroll inside their own box, also with the keyboard. */
+export function TableBox({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+  return <div role="group" aria-label={label} tabIndex={0} className={cn("scroll", className)}>{children}</div>;
+}
 /** Value on a fixed 0–100 scale. */
 export function Meter({ label, value, text, good }: { label: string; value: number; text: string; good?: boolean | null }) {
   const v = Math.max(0, Math.min(100, value));

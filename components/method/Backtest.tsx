@@ -10,7 +10,7 @@ import { backtest, backtestConfig, fingerprint, type Observation } from "@/sim/v
 import { download } from "@/lib/files";
 import { useT } from "@/lib/i18n";
 import { useLibrary } from "@/lib/library";
-import { Button, cn } from "../ui";
+import { Button, cn, TableBox } from "../ui";
 
 const TrendChart = dynamic(() => import("../ui/TrendChart"), { ssr: false, loading: () => <div className="h-[260px]" /> });
 const COLOR = { naive: "#8494ab", drift: "#e07b39", linear: "#1ba784", citymind: "#c05fd1" };
@@ -36,10 +36,10 @@ export function Backtest() {
     <div data-backtest>
       <div className="flex flex-wrap items-end gap-3"><label className="grid gap-1 text-[13px] text-soft">{t("bt.series")}<select className="field w-auto max-w-80 text-ink" value={chosen.id} onChange={(e) => setPicked(e.target.value)}>{options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
         <label className="grid gap-1 text-[13px] text-soft">{t("bt.holdout")}<input type="number" className="field num w-24 text-ink" min={1} max={points.length - 3} value={hidden} onChange={(e) => setHoldout(Math.max(1, Math.min(points.length - 3, Math.floor(+e.target.value) || 1)))} /></label><Button onClick={save}><Download size={15} />{t("bt.save")}</Button></div>
-      <p className={cn("mt-2 text-[13px]", chosen.id === "demo" ? "text-warn" : "text-soft")}>{t(chosen.id === "demo" ? "bt.demoNote" : key ? "bt.realNote" : "bt.noModel")} <Link href="/kazakhstan" className="text-cyan hover:underline">{t("bt.import")}</Link></p>
+      <p className={cn("mt-2 text-[13px]", chosen.id === "demo" ? "text-warn" : "text-soft")}>{t(chosen.id === "demo" ? "bt.demoNote" : key ? "bt.realNote" : "bt.noModel")} <Link href="/kazakhstan" className="text-cyan underline">{t("bt.import")}</Link></p>
       {result && data ? (
         <><div className="mt-4"><TrendChart height={260} label={t("bt.series")} data={data} series={[{ id: "truth", name: t("bt.truth"), color: "#3984ff" }, ...result.results.map((r) => ({ id: r.id, name: t("bt." + r.id), color: COLOR[r.id], dashed: true }))]} format={(v) => f.compact(v)} /></div>
-          <div className="scroll mt-3"><table className="w-full min-w-[480px] text-[13px]"><thead className="text-xs text-muted"><tr><th className="py-1.5 text-left font-normal">{t("bt.method")}</th><th className="px-2 text-right font-normal">MAE</th><th className="px-2 text-right font-normal">RMSE</th><th className="px-2 text-right font-normal">{t("bt.skill")}</th></tr></thead><tbody>{result.results.map((r) => <tr key={r.id} className="border-t"><th scope="row" className="py-1.5 text-left font-normal">{t("bt." + r.id)}</th><td className="num px-2 text-right">{f.two(r.mae)}</td><td className="num px-2 text-right">{f.two(r.rmse)}</td><td className="num px-2 text-right">{r.skill === null ? "–" : f.two(r.skill)}</td></tr>)}</tbody></table></div></>
+          <TableBox label={t("method.backtest")} className="mt-3"><table className="w-full min-w-[480px] text-[13px]"><thead className="text-xs text-muted"><tr><th className="py-1.5 text-left font-normal">{t("bt.method")}</th><th className="px-2 text-right font-normal">MAE</th><th className="px-2 text-right font-normal">RMSE</th><th className="px-2 text-right font-normal">{t("bt.skill")}</th></tr></thead><tbody>{result.results.map((r) => <tr key={r.id} className="border-t"><th scope="row" className="py-1.5 text-left font-normal">{t("bt." + r.id)}</th><td className="num px-2 text-right">{f.two(r.mae)}</td><td className="num px-2 text-right">{f.two(r.rmse)}</td><td className="num px-2 text-right">{r.skill === null ? "–" : f.two(r.skill)}</td></tr>)}</tbody></table></TableBox></>
       ) : <p role="alert" className="mt-3 text-warn">{t("bt.short")}</p>}
     </div>
   );

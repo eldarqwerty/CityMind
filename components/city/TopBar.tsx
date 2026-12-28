@@ -59,7 +59,7 @@ export function TopBar() {
   return (
     <header className="absolute inset-x-0 top-0 z-20 border-b bg-[#090d14]/92 backdrop-blur-xl">
       <div className="flex min-h-[52px] items-center gap-x-3 px-3 max-md:flex-wrap max-md:py-1">
-        <Link href="/" className="flex items-center gap-2 rounded-sm" aria-label={t("ui.home")}><Logo /><span className="max-w-36 truncate text-[15px] font-semibold max-lg:hidden">{state.name}</span></Link>
+        <Link href="/" className="flex items-center gap-2 rounded-sm"><Logo /><span className="sr-only">{t("ui.home")}</span><span className="max-w-36 truncate text-[15px] font-semibold max-lg:hidden">{state.name}</span></Link>
         <div className="scroll flex min-w-0 items-center gap-1 [scrollbar-width:none] max-md:order-last max-md:w-full md:mx-auto lg:gap-4" tabIndex={0} role="group" aria-label={t("top.metrics")}>
           <Figure label={t("row.cash")} value={f.money(state.cash)} onClick={() => set({ section: "economy" })} />
           <Figure label={t("top.quarter")} value={f.moneyDelta(q)} tone={q < 0 ? "bad" : "good"} onClick={() => set({ section: "economy" })} />

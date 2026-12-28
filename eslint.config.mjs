@@ -2,7 +2,7 @@ import next from "eslint-config-next/core-web-vitals";
 import tseslint from "typescript-eslint";
 
 const config = [
-  { ignores: [".next/**", "dist/**", "classic/**", "backend/**", "screenshots/**", ".agents/**", ".claude/**", "*.mjs", "e2e/**", "tests/*.js", "next-env.d.ts"] },
+  { ignores: [".next/**", "dist/**", "classic/**", "backend/**", "screenshots/**", ".agents/**", ".claude/**", "*.mjs", "tests/*.js", "next-env.d.ts"] },
   ...next,
   ...tseslint.configs.recommended.map((c) => ({ ...c, files: ["**/*.ts", "**/*.tsx"] })),
   { files: ["**/*.ts", "**/*.tsx"], rules: { "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }] } },
