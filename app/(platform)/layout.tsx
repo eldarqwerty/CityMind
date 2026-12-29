@@ -10,6 +10,7 @@ export const metadata: Metadata = {
   title: { default: "CityMind: urban decision simulator", template: "%s · CityMind" },
   description: "Build in a 3D city, change its policies and compare the consequences over twenty years with a council of specialist agents.",
   openGraph: { title: "CityMind", description: "Build the future. Understand the consequences.", type: "website" },
+  twitter: { card: "summary_large_image" },
 };
 export const viewport: Viewport = { themeColor: "#070a10", width: "device-width", initialScale: 1, viewportFit: "cover" };
 

@@ -1,10 +1,14 @@
 # CityMind 2.0
 
+[![checks](https://github.com/eldarqwerty/CityMind/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/eldarqwerty/CityMind/actions/workflows/checks.yml)
+
 Учебный симулятор города: трёхмерная карта, помесячная экономика и совет из нескольких агентов на LangGraph. Пользователь строит, меняет налоги и политику, сравнивает последствия на горизонте до двадцати лет и утверждает или отклоняет предложения совета.
 
 **Сайт:** https://citymind-omega.vercel.app/
 
-![Город и бюджет](docs/screenshots/city-1920.webp)
+![Камера обходит город по кругу](docs/screenshots/turn.webp)
+
+**Стек:** Next.js 16, React 19, TypeScript, Three.js, LangGraph, PostgreSQL (Supabase, по желанию), Zod, Vitest, Playwright, Blender.
 
 Novaterra — вымышленный город. Коэффициенты модели подобраны автором и не откалиброваны по статистике.
 
@@ -64,7 +68,7 @@ npm start
 | `npm run typecheck`, `npm run lint` | Типы и правила кода |
 | `npm run experiment` | Повторяет сравнение советников и обновляет [результаты](research/results.json) |
 
-Для `e2e` нужен Chromium, путь задаёт `CHROMIUM_PATH`. Сервер и временная база запускаются сами.
+Для `e2e` нужен Chromium, путь задаёт `CHROMIUM_PATH`. Сервер и временная база запускаются сами. Все эти проверки, кроме `experiment`, GitHub Actions повторяет при каждом изменении `main` и `citymind-v2`.
 
 ## Документы
 
