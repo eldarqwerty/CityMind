@@ -11,6 +11,8 @@ import { FAR, leafyGeometry, spots, spruceGeometry, Tree, treeMaterial } from ".
 import { Style } from "./parts";
 
 const OX = W / 2, OZ = D / 2;
+/** Large surfaces are drawn after everything that hides them, so their pixels are computed once and only where they are visible. */
+const LAST = { city: 10, land: 11, water: 12, sky: 13 };
 
 /** Two land plates with smooth banks, an embankment wall and the painted street texture. */
 export function Ground({ layout, roads }: { layout: Layout; roads: Rect[] }) {
@@ -55,7 +57,7 @@ export function Ground({ layout, roads }: { layout: Layout; roads: Rect[] }) {
   useEffect(() => () => { land.dispose(); wall.dispose(); }, [land, wall]);
   return (
     <>
-      <mesh geometry={land} material={ground.material} receiveShadow />
+      <mesh geometry={land} material={ground.material} receiveShadow renderOrder={LAST.city} />
       <mesh geometry={wall}><meshStandardMaterial color={0xa39c8d} roughness={1} side={THREE.DoubleSide} /></mesh>
     </>
   );
@@ -83,7 +85,7 @@ export function Surroundings({ layout }: { layout: Layout }) {
   useEffect(() => () => woods.dispose(), [woods]);
   return (
     <>
-      <mesh geometry={land.geometry} material={land.material} />
+      <mesh geometry={land.geometry} material={land.material} renderOrder={LAST.land} />
       <primitive object={woods.group} />
     </>
   );
@@ -92,7 +94,7 @@ export function Surroundings({ layout }: { layout: Layout }) {
 export function River({ layout }: { layout: Layout }) {
   const material = useMemo(() => waterMaterial(layout, sun, sunColor), [layout]);
   useEffect(() => () => material.dispose(), [material]);
-  return <mesh material={material} position={[0, -0.55, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[420, 60]} /></mesh>;
+  return <mesh material={material} renderOrder={LAST.water} position={[0, -0.55, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[420, 60]} /></mesh>;
 }
 
 export function Bridges({ layout }: { layout: Layout }) {
@@ -175,7 +177,7 @@ export function Atmosphere({ far }: { far: number }) {
     scene.fog = fog;
     return () => { scene.fog = null; sky.dispose(); };
   }, [scene, fog, sky]);
-  useEffect(() => { gl.shadowMap.needsUpdate = true; }, [gl, tier]);
+  useEffect(() => { gl.shadowMap.needsUpdate = true; uniforms.uDetail.value = tier === "low" ? 0 : 1; }, [gl, tier]);
 
   useFrame(({ clock }, dt) => {
     const s = now.current;
@@ -199,7 +201,7 @@ export function Atmosphere({ far }: { far: number }) {
   });
   return (
     <>
-      <mesh material={sky} frustumCulled={false} renderOrder={-1}><sphereGeometry args={[340, 24, 16]} /></mesh>
+      <mesh material={sky} frustumCulled={false} renderOrder={LAST.sky}><sphereGeometry args={[340, 24, 16]} /></mesh>
       <hemisphereLight ref={hemi} />
       <directionalLight ref={dir} castShadow={tier !== "low"} shadow-mapSize={tier === "high" ? [3072, 3072] : [1536, 1536]} shadow-bias={-0.0006} shadow-normalBias={0.05}
         key={tier}>

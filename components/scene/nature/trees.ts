@@ -73,7 +73,7 @@ export function rockGeometry() {
 
 /** Simple trees disappear where the detailed ones stand. Shadows use another material and stay. */
 export function treeMaterial() {
-  const material = new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true, flatShading: true });
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uNear = nearTrees;
     shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nuniform float uNear;")

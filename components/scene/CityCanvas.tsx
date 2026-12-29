@@ -5,6 +5,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import { CATALOG } from "@/sim/catalog";
 import { D, W, type Layout, type Rect } from "@/sim/layout";
+import { ladder, Pace, type Tier } from "@/lib/pace";
 import { useUI, type Ghost } from "@/lib/ui";
 import { CityMeshes } from "./CityMeshes";
 import { DistrictOverlay, Hologram, Outline, Picker, Reach, RouteLines, topOf } from "./Overlays";
@@ -49,21 +50,25 @@ function Buildings({ layout, buildings, roads }: Pick<CityViewProps, "layout" | 
   return <primitive object={meshes.group} />;
 }
 
-/** Measures frame time, adapts resolution and the quality tier, and exposes the numbers for tests. */
+/** Keeps 60 frames a second in the automatic mode and exposes the numbers for the settings and for tests. */
 function Performance() {
   const { gl, setDpr } = useThree();
   const quality = useUI((s) => s.quality);
-  const s = useRef({ time: 0, frames: 0, dpr: 1, cool: 0 });
+  const pace = useRef<Pace | null>(null), shown = useRef({ time: 0, frames: 0, dpr: 1 });
   useEffect(() => {
-    const max = Math.min(devicePixelRatio || 1, 2);
-    const small = matchMedia("(pointer: coarse)").matches || (navigator.hardwareConcurrency || 8) <= 4;
-    const tier = quality === "auto" ? (small ? "medium" : "high") : quality;
-    s.current.dpr = tier === "low" ? Math.min(1, max) : tier === "medium" ? Math.min(1.35, max) : Math.min(1.75, max);
-    setDpr(s.current.dpr);
-    useUI.setState({ tier });
+    const ratio = devicePixelRatio || 1, phone = matchMedia("(pointer: coarse)").matches || (navigator.hardwareConcurrency || 8) <= 4;
+    pace.current = quality === "auto" ? new Pace(ladder(ratio, phone)) : null;
+    const step = pace.current ? pace.current.steps[pace.current.at] : { tier: quality as Tier, dpr: Math.min(ratio, quality === "low" ? 1 : quality === "medium" ? 1.35 : 1.75) };
+    setDpr((shown.current.dpr = step.dpr));
+    useUI.setState({ tier: step.tier });
   }, [quality, setDpr]);
   useFrame((_, dt) => {
-    const v = s.current;
+    const v = shown.current, p = pace.current;
+    if (p && !document.hidden && p.frame(dt)) {
+      const step = p.steps[p.at];
+      setDpr((v.dpr = step.dpr));
+      if (useUI.getState().tier !== step.tier) useUI.setState({ tier: step.tier });
+    }
     v.time += dt; v.frames++;
     if (v.time < 1.5) return;
     const ms = (v.time / v.frames) * 1000;
@@ -71,14 +76,6 @@ function Performance() {
     (window as unknown as { __citymind?: object }).__citymind = {
       frameMs: Math.round(ms * 10) / 10, calls: gl.info.render.calls, triangles: gl.info.render.triangles, geometries: gl.info.memory.geometries, textures: gl.info.memory.textures, dpr: v.dpr, tier: useUI.getState().tier,
     };
-    if (quality !== "auto" || document.hidden) return;
-    if (v.cool > 0) { v.cool--; return; }
-    const tier = useUI.getState().tier;
-    if (ms > 26) {
-      if (v.dpr > 0.9) setDpr((v.dpr = Math.max(0.8, v.dpr - 0.3)));
-      else if (tier !== "low") useUI.setState({ tier: tier === "high" ? "medium" : "low" });
-      v.cool = 1;
-    } else if (ms < 13 && v.dpr < Math.min(devicePixelRatio || 1, 1.75) - 0.1) { setDpr((v.dpr += 0.2)); v.cool = 3; }
   });
   return null;
 }

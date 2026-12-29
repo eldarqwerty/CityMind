@@ -10,6 +10,8 @@ export const uniforms = {
   uHeat: { value: Array.from({ length: 10 }, () => new THREE.Color(0x3984ff)) },
   uHeatMix: { value: 0 },
   uFocus: { value: -1 },
+  /** 0 leaves out the finest details of ground and water. */
+  uDetail: { value: 1 },
 };
 
 let geometries: Record<Geo, THREE.BufferGeometry> | null = null;

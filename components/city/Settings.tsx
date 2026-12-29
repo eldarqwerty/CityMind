@@ -13,6 +13,18 @@ import { Account } from "./Account";
 function Row({ title, children }: { title: string; children: React.ReactNode }) {
   return <section className="grid gap-2.5 border-t px-4 py-4 first:border-t-0"><h3 className="text-sm">{title}</h3>{children}</section>;
 }
+/** Frames a second of the 3D scene on this device. */
+function FrameRate() {
+  const { t } = useT();
+  const [fps, setFps] = useState(0);
+  useEffect(() => {
+    const read = () => { const ms = (window as unknown as { __citymind?: { frameMs: number } }).__citymind?.frameMs; if (ms) setFps(Math.round(1000 / ms)); };
+    read();
+    const id = setInterval(read, 1000);
+    return () => clearInterval(id);
+  }, []);
+  return fps ? <p className="num text-xs text-muted" data-fps>{t("settings.fps", { fps })}</p> : null;
+}
 export function SettingsPanel() {
   const { t, f, locale } = useT();
   const { quality, light, view, webgl, tier, set } = useUI();
@@ -38,6 +50,7 @@ export function SettingsPanel() {
       <Row title={t("settings.graphics")}>
         <Segmented<Quality> label={t("settings.graphics")} value={quality} onChange={(v) => set({ quality: v })} options={(["low", "medium", "high", "auto"] as const).map((v) => ({ value: v, label: t("quality." + v) }))} />
         {quality === "auto" ? <p className="text-xs text-muted">{t("settings.tier", { tier: t("quality." + tier) })}</p> : null}
+        {webgl && view === "3d" ? <FrameRate /> : null}
         <Segmented label={t("settings.view")} value={webgl ? view : "2d"} onChange={(v) => set({ view: v })} options={[{ value: "3d", label: t("view.3d") }, { value: "2d", label: t("view.2d") }]} />
         {webgl ? null : <p className="text-xs text-warn">{t("settings.noWebgl")}</p>}
         <Segmented<Light> label={t("light.label")} value={light} onChange={(v) => set({ light: v })} options={(["day", "sunset", "night", "auto"] as const).map((v) => ({ value: v, label: t("light." + v) }))} />

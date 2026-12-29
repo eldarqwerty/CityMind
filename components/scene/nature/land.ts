@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { at, Cell, D, W, type Layout, type Rect } from "@/sim/layout";
 import { hash01 } from "@/sim/rng";
 import { uniforms } from "../materials";
-import { LAND, NOISE, noise, smooth } from "./noise";
+import { LAND, NOISE, noise, noiseTexture, smooth } from "./noise";
 import { leafColor, Tree, type Spot } from "./trees";
 
 const OX = W / 2, OZ = D / 2;
@@ -55,17 +55,21 @@ export function terrain(layout: Layout) {
 
 const RIPPLE = "#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(gRipple.x, 0.0, gRipple.y, 0.0)).xyz);";
 export function terrainMaterial() {
-  const m = new THREE.MeshStandardMaterial({ roughness: 1 });
+  const m = new THREE.MeshLambertMaterial();
   m.onBeforeCompile = (s) => {
+    s.uniforms.uNoise = { value: noiseTexture() }; s.uniforms.uDetail = uniforms.uDetail;
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float aSand; varying float vSand; varying vec3 vGround, vUp;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSand = aSand; vGround = position; vUp = normal;");
     s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying float vSand; varying vec3 vGround, vUp; vec2 gRipple = vec2(0.0);${NOISE}${LAND}`)
-      .replace("#include <color_fragment>", `{ float w = max(length(dFdx(vGround.xz)), length(dFdy(vGround.xz)));
+      .replace("#include <color_fragment>", `{ float w = pixel(vGround.xz);
         diffuseColor.rgb = landColor(vGround.xz, vSand, w, gRipple);
         // Bare rock on steep slopes, wet sand at the water
-        float steep = smoothstep(0.2, 0.42, 1.0 - normalize(vUp).y + 0.16 * (fbm(vGround.xz * 0.3) - 0.5));
-        vec3 rock = mix(vec3(0.23, 0.195, 0.155), vec3(0.34, 0.29, 0.23), fbm(vec2(vGround.y * 0.9, (vGround.x + vGround.z) * 0.12)));
-        diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep);
+        float slope = 1.0 - normalize(vUp).y;
+        if (slope > 0.12) {
+          float steep = smoothstep(0.2, 0.42, slope + 0.16 * (fbm(vGround.xz * 0.3, 0.3) - 0.5));
+          vec3 rock = mix(vec3(0.23, 0.195, 0.155), vec3(0.34, 0.29, 0.23), fbm(vec2(vGround.y * 0.9, (vGround.x + vGround.z) * 0.12), 0.9));
+          diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep);
+        }
         diffuseColor.rgb *= mix(vec3(0.5, 0.47, 0.42), vec3(1.0), smoothstep(-0.52, -0.3, vGround.y)); }`)
       .replace("#include <normal_fragment_maps>", RIPPLE);
   };
@@ -84,13 +88,13 @@ export function coverTexture(layout: Layout, roads: Rect[]) {
 }
 /** The painted streets of the city with real ground between them. */
 export function plateMaterial(map: THREE.Texture, cover: THREE.Texture) {
-  const m = new THREE.MeshStandardMaterial({ map, roughness: 0.95 });
+  const m = new THREE.MeshLambertMaterial({ map });
   m.onBeforeCompile = (s) => {
-    s.uniforms.uCover = { value: cover };
+    s.uniforms.uCover = { value: cover }; s.uniforms.uNoise = { value: noiseTexture() }; s.uniforms.uDetail = uniforms.uDetail;
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vGround;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = position.xz;");
     s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nuniform sampler2D uCover; varying vec2 vGround; vec2 gRipple = vec2(0.0);${NOISE}${LAND}`)
       .replace("#include <color_fragment>", `{ vec2 half2 = vec2(${OX.toFixed(1)}, ${OZ.toFixed(1)});
-        float cover = texture2D(uCover, (vGround + half2) / (half2 * 2.0)).r, w = max(length(dFdx(vGround)), length(dFdy(vGround)));
+        float cover = texture2D(uCover, (vGround + half2) / (half2 * 2.0)).r, w = pixel(vGround);
         // Kerbs and markings stay sharp however near the camera is: between two texels only one pixel is mixed
         #ifdef USE_MAP
         if (cover < 0.6) {
@@ -98,14 +102,18 @@ export function plateMaterial(map: THREE.Texture, cover: THREE.Texture) {
           if (max(px.x, px.y) < 1.0) diffuseColor.rgb = diffuse * textureLod(map, (seam + clamp((q - seam) / px, -0.5, 0.5)) / size, 0.0).rgb;
         }
         #endif
-        float fine = 1.0 - smoothstep(0.012, 0.06, w), grain = mix(0.5, 0.6 * vn(vGround * 17.0) + 0.4 * vn(vGround * 41.0), fine);
+        float fine = uDetail * (1.0 - smoothstep(0.012, 0.06, w)), grain = 0.5;
+        if (fine > 0.0 && cover < 0.9) grain = mix(0.5, fbm(vGround * 13.0, 13.0), fine);
         if (cover > 0.9) {
           float inner = min(half2.x - abs(vGround.x), half2.y - abs(vGround.y));
-          diffuseColor.rgb = landColor(vGround, 0.52 - 0.42 * smoothstep(0.0, 9.0, inner) + 0.5 * (vn(vGround * 0.05) - 0.5), w, gRipple);
+          diffuseColor.rgb = landColor(vGround, 0.52 - 0.42 * smoothstep(0.0, 9.0, inner) + 0.5 * (vn(vGround * 0.05, 0.05) - 0.5), w, gRipple);
         } else if (cover > 0.6) {
-          float a = fbm(vGround * 0.4), blades = 1.0 + 0.5 * fine * (vn(vGround * vec2(55.0, 19.0)) - 0.5);
+          float a = fbm(vGround * 0.4, 0.4), blades = fine > 0.0 ? 1.0 + 0.5 * fine * (vn(vGround * vec2(55.0, 19.0), 55.0) - 0.5) : 1.0;
           diffuseColor.rgb *= mix(vec3(0.84, 0.9, 0.8), vec3(1.14, 1.08, 1.0), a) * blades * (0.9 + 0.2 * grain);
-        } else diffuseColor.rgb *= (cover > 0.3 ? 0.8 : 0.94) + (cover > 0.3 ? 0.4 : 0.12) * grain + 0.16 * (1.0 - smoothstep(0.004, 0.012, w)) * (vn(vGround * 150.0) - 0.5);
+        } else {
+          float rough = fine > 0.0 && w < 0.012 ? 0.16 * (1.0 - smoothstep(0.004, 0.012, w)) * (vn(vGround * 150.0, 150.0) - 0.5) : 0.0;
+          diffuseColor.rgb *= (cover > 0.3 ? 0.8 : 0.94) + (cover > 0.3 ? 0.4 : 0.12) * grain + rough;
+        }
       }`)
       .replace("#include <normal_fragment_maps>", RIPPLE);
   };
@@ -168,7 +176,7 @@ export function waterMaterial(layout: Layout, sun: THREE.Vector3, sunColor: THRE
   texture.needsUpdate = true;
   const m = new THREE.ShaderMaterial({
     fog: true,
-    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uBanks: { value: texture }, uSun: { value: sun }, uSunColor: { value: sunColor }, uTime: uniforms.uTime, uNight: uniforms.uNight, uSky: uniforms.uSky, uWakes: wakes },
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uBanks: { value: texture }, uNoise: { value: noiseTexture() }, uDetail: uniforms.uDetail, uSun: { value: sun }, uSunColor: { value: sunColor }, uTime: uniforms.uTime, uNight: uniforms.uNight, uSky: uniforms.uSky, uWakes: wakes },
     vertexShader: /* glsl */ `
       #include <fog_pars_vertex>
       varying vec3 vW;
@@ -182,48 +190,48 @@ export function waterMaterial(layout: Layout, sun: THREE.Vector3, sunColor: THRE
       #include <fog_pars_fragment>
       uniform sampler2D uBanks; uniform vec3 uSky, uSun, uSunColor; uniform vec4 uWakes[4]; uniform float uTime, uNight; varying vec3 vW;
       ${NOISE}
-      // Trains of waves from several sides, bent by noise so that no pattern repeats. Short ones fade with the distance.
-      float train(vec2 p, vec2 dir, float size, float speed) { float x = dot(p, dir) * size + uTime * speed; return 0.5 + 0.5 * sin(x); }
-      float waves(vec2 p, float w) {
-        vec2 q = p + 0.55 * vec2(vn(p * 0.9 + uTime * 0.11), vn(p * 0.9 + 31.0 - uTime * 0.09));
-        float gust = 0.45 + 0.9 * vn(p * vec2(0.22, 0.4) + uTime * 0.05);
-        float a = vn(p * vec2(0.8, 1.7) + vec2(uTime * 0.35, 0.0)) * 0.42;
-        float b = (train(q, vec2(0.37, 0.93), 5.2, 1.1) + train(q, vec2(-0.51, 0.86), 6.9, 1.4) + train(q, vec2(0.83, 0.56), 8.3, 1.3)) * 0.05 * (1.0 - smoothstep(0.1, 0.4, w));
-        float c = (vn(q * 9.0 + uTime * vec2(0.5, 0.7)) * 0.075 + vn(q * 19.0 - uTime * vec2(0.8, 0.6)) * 0.032) * (1.0 - smoothstep(0.03, 0.12, w));
-        return a + (b + c) * gust;
-      }
+      // Trains of waves from several sides, bent by noise so that no pattern repeats. Only their slope is needed. Short ones fade with the distance.
+      vec2 train(vec2 p, vec2 dir, float size, float speed) { return dir * size * cos(dot(p, dir) * size + uTime * speed); }
+      vec2 slope(vec4 n) { return (n.ba - 0.5) * 3.0; }
       void main() {
         vec2 p = vW.xz, bank = texture2D(uBanks, vec2(p.x / 420.0 + 0.5, 0.5)).rg;
-        float shore = max(0.0, min(p.y - bank.x, bank.y - p.y)), w = max(length(dFdx(p)), length(dFdy(p))), e = max(0.03, w);
-        float h0 = waves(p, w), wake = 0.0, foam = 0.0;
+        float shore = max(0.0, min(p.y - bank.x, bank.y - p.y)), w = pixel(p), wake = 0.0, foam = 0.0;
+        vec4 long4 = vn4(p * vec2(0.8, 1.7) + vec2(uTime * 0.35, 0.0), 1.7), bend = vn4(p * 0.9 + vec2(0.11, -0.09) * uTime, 0.9);
+        float broad = fbm(p * vec2(0.09, 0.22) + uTime * 0.015, 0.22), gust = 0.45 + 0.9 * smoothstep(0.25, 0.75, broad), k = 0.3 * exp(-w * 5.0);
+        vec2 q0 = p + 0.55 * bend.rb, rise = slope(long4) * vec2(0.8, 1.7) * 0.42;
+        if (w < 0.4) rise += (train(q0, vec2(0.37, 0.93), 5.2, 1.1) + train(q0, vec2(-0.51, 0.86), 6.9, 1.4) + train(q0, vec2(0.83, 0.56), 8.3, 1.3)) * 0.025 * gust * (1.0 - smoothstep(0.1, 0.4, w));
+        if (w < 0.12 && uDetail > 0.0) rise += (slope(vn4(q0 * 9.0 + uTime * vec2(0.5, 0.7), 9.0)) * 0.675 + slope(vn4(q0 * 19.0 - uTime * vec2(0.8, 0.6), 19.0)) * 0.61) * gust * (1.0 - smoothstep(0.03, 0.12, w));
         for (int i = 0; i < 4; i++) {
           vec2 q = (p - uWakes[i].xy) * uWakes[i].z; float back = -q.x, wide = abs(q.y);
           if (back > 0.0 && back < 9.0 && uWakes[i].w > 0.0) {
             float arm = 0.1 * uWakes[i].w + back * 0.24, fade = exp(-back * 0.42);
             wake += exp(-pow((wide - arm) * 9.0, 2.0)) * fade * sin(back * 9.0 - uTime * 3.0);
-            foam += exp(-pow(wide / (0.09 * uWakes[i].w + back * 0.04), 2.0)) * exp(-back * 0.75) * (0.5 + 0.8 * vn(p * 9.0)) + 0.5 * exp(-pow((wide - arm) * 14.0, 2.0)) * fade * fade;
+            foam += exp(-pow(wide / (0.09 * uWakes[i].w + back * 0.04), 2.0)) * exp(-back * 0.75) * (0.5 + 0.8 * vn(p * 9.0, 9.0)) + 0.5 * exp(-pow((wide - arm) * 14.0, 2.0)) * fade * fade;
           }
         }
-        float k = 0.3 * exp(-w * 5.0);
-        vec3 nrm = normalize(vec3((h0 - waves(p + vec2(e, 0.0), w)) * k / e + wake * 0.12, 1.0, (h0 - waves(p + vec2(0.0, e), w)) * k / e + wake * 0.12));
+        vec3 nrm = normalize(vec3(wake * 0.12 - rise.x * k, 1.0, wake * 0.12 - rise.y * k));
         vec3 v = normalize(cameraPosition - vW);
         float fres = 0.05 + 0.95 * pow(1.0 - max(dot(nrm, v), 0.0), 4.0);
         // Shallow water at the banks is lighter and shows the sandy ground
-        float broad = fbm(p * vec2(0.09, 0.22) + uTime * 0.015), deep = 1.0 - exp(-shore * (0.62 + 0.3 * broad));
+        float deep = 1.0 - exp(-shore * (0.62 + 0.3 * broad));
         vec3 body = mix(vec3(0.15, 0.27, 0.22), mix(vec3(0.012, 0.075, 0.115), vec3(0.018, 0.115, 0.15), broad), deep);
-        body += vec3(0.015, 0.05, 0.05) * smoothstep(0.35, 0.65, h0);
+        body += vec3(0.015, 0.05, 0.05) * smoothstep(0.35, 0.8, long4.r);
         vec3 day = mix(vec3(1.0), vec3(0.05, 0.1, 0.17), uNight);
         vec3 col = mix(body * day, uSky * (0.9 + 0.25 * nrm.x), clamp(fres, 0.0, 1.0));
         vec3 r = reflect(-v, nrm), s = normalize(uSun);
         col += uSunColor * (pow(max(dot(r, s), 0.0), 260.0) * 2.2 + pow(max(dot(r, s), 0.0), 26.0) * 0.12);
         // Foam that washes against the banks
-        float wash = shore - 0.1 - 0.09 * sin(uTime * 0.7 + p.x * 0.9) - 0.16 * vn(p * vec2(1.7, 2.5) + uTime * 0.12);
-        foam += (1.0 - smoothstep(0.0, 0.07 + w, abs(wash))) * (0.35 + 0.65 * vn(p * 8.0 + uTime * 0.2)) * (1.0 - smoothstep(0.2, 0.7, w));
+        if (shore < 0.6 + w && w < 0.7) {
+          float wash = shore - 0.1 - 0.09 * sin(uTime * 0.7 + p.x * 0.9) - 0.16 * vn(p * vec2(1.7, 2.5) + uTime * 0.12, 2.5);
+          foam += (1.0 - smoothstep(0.0, 0.07 + w, abs(wash))) * (0.35 + 0.65 * vn(p * 8.0 + uTime * 0.2, 8.0)) * (1.0 - smoothstep(0.2, 0.7, w));
+        }
         col = mix(col, vec3(0.78, 0.85, 0.86) * (1.0 - 0.93 * uNight), clamp(foam, 0.0, 0.85));
         // Windows and lamps of the embankment draw broken streaks over the water
-        float a = p.x * 3.1 + nrm.x * 1.6, dash = smoothstep(0.35, 0.8, vn(vec2(p.x * 3.0, p.y * 5.0 + uTime * 0.6)));
-        float lamp = smoothstep(0.6, 0.95, vn(vec2(a, 7.0))) * exp(-max(p.y - bank.x, 0.0) * 0.55) + smoothstep(0.6, 0.95, vn(vec2(a, 21.0))) * exp(-max(bank.y - p.y, 0.0) * 0.55);
-        col += mix(vec3(1.0, 0.6, 0.26), vec3(0.55, 0.72, 1.0), smoothstep(0.58, 0.72, vn(vec2(p.x * 0.45, 3.0)))) * lamp * (0.25 + 0.75 * dash) * uNight * 0.42;
+        if (uNight > 0.01) {
+          float a = p.x * 3.1 + nrm.x * 1.6, dash = smoothstep(0.35, 0.8, vn(vec2(p.x * 3.0, p.y * 5.0 + uTime * 0.6), 5.0));
+          float lamp = smoothstep(0.6, 0.95, vn(vec2(a, 7.5), 3.1)) * exp(-max(p.y - bank.x, 0.0) * 0.55) + smoothstep(0.6, 0.95, vn(vec2(a, 21.5), 3.1)) * exp(-max(bank.y - p.y, 0.0) * 0.55);
+          col += mix(vec3(1.0, 0.6, 0.26), vec3(0.55, 0.72, 1.0), smoothstep(0.58, 0.72, vn(vec2(p.x * 0.45, 3.5), 0.45))) * lamp * (0.25 + 0.75 * dash) * uNight * 0.42;
+        }
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

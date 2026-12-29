@@ -64,6 +64,7 @@ export const ui = {
   "save.create": "Create",
   "settings.graphics": "Graphics",
   "settings.tier": "Current level: {tier}",
+  "settings.fps": "{fps} frames per second",
   "settings.view": "Map view",
   "settings.noWebgl": "WebGL 2 is unavailable in this browser, so the 2D map is used.",
   "settings.simulation": "Simulation",

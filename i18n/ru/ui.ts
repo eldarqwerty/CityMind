@@ -66,6 +66,7 @@ export const ui: Record<keyof typeof source, string> = {
   "save.create": "Создать",
   "settings.graphics": "Графика",
   "settings.tier": "Сейчас: {tier}",
+  "settings.fps": "{fps} кадров в секунду",
   "settings.view": "Вид карты",
   "settings.noWebgl": "WebGL 2 недоступен в этом браузере, поэтому используется 2D-карта.",
   "settings.simulation": "Симуляция",

@@ -18,8 +18,9 @@ export function streetModels(): Promise<StreetModels> {
 
 export const streetTime = { value: 0 };
 /** What the two codes of the UV channel mean is written in assets/blender/street.py. */
-function patched(key: string, options: THREE.MeshStandardMaterialParameters, vertex: { head: string; color: string; move?: string }, fragment: { head?: string; color?: string; glow: string }) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...options });
+/** gloss: roughness of a shiny surface. Matt ones use a simpler light model. */
+function patched(key: string, gloss: number | null, vertex: { head: string; color: string; move?: string }, fragment: { head?: string; color?: string; glow: string }) {
+  const m: THREE.Material = gloss === null ? new THREE.MeshLambertMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: gloss, metalness: 0.08 });
   m.customProgramCacheKey = () => "street-" + key;
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uNight: uniforms.uNight, uSky: uniforms.uSky, uStreet: streetTime });
@@ -36,7 +37,7 @@ function patched(key: string, options: THREE.MeshStandardMaterialParameters, ver
 }
 
 /** aState: 1 while braking, 1 with blue lights on. Code 0.05 marks the windows of boats. */
-export const vehicleMaterial = () => patched("vehicle", { roughness: 0.34, metalness: 0.08 },
+export const vehicleMaterial = () => patched("vehicle", 0.34,
   { head: "", color: "vColor.rgb *= mix(vec3(1.0), instanceColor, step(0.5, uv.x));" },
   {
     color: `{ float fres = pow(1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal))), 3.0);
@@ -48,7 +49,7 @@ export const vehicleMaterial = () => patched("vehicle", { roughness: 0.34, metal
   });
 
 /** aState: phase of the step, strength of the swing, tone of the skin, height relative to 1.76 m. aPants is the second colour. */
-export const personMaterial = () => patched("person", { roughness: 0.85 },
+export const personMaterial = () => patched("person", null,
   {
     head: `attribute vec3 aPants;
       vec3 hair(float tone) {
@@ -66,7 +67,7 @@ export const personMaterial = () => patched("person", { roughness: 0.85 },
   }, { glow: "totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.1;" });
 
 /** Detailed trees: moving crowns, leaves drawn by noise and small gaps at the outline. aState.x is the phase of the wind, 0 for bushes and stones. */
-export const leafMaterial = () => patched("leaf", { roughness: 1 },
+export const leafMaterial = () => patched("leaf", null,
   {
     head: "uniform float uStreet; varying vec3 vLeaf;", color: "vColor.rgb *= instanceColor; vLeaf = position;",
     move: "{ float sway = aState.x == 0.0 ? 0.0 : 0.0016 * transformed.y * transformed.y; transformed.x += sway * sin(uStreet * 1.1 + aState.x); transformed.z += sway * cos(uStreet * 0.8 + aState.x * 1.7); }",
@@ -87,7 +88,7 @@ export const leafMaterial = () => patched("leaf", { roughness: 1 },
   });
 
 /** Traffic lights (aState.y = 1, aState.x is the shift of the cycle) and street lamps. The same clock drives the cars. */
-export const poleMaterial = () => patched("pole", { roughness: 0.6 }, { head: "", color: "" }, {
+export const poleMaterial = () => patched("pole", null, { head: "", color: "" }, {
   glow: `if (vCode.y > 0.1) {
     if (vState.y < 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.4) * uNight * 3.0;
     else {
