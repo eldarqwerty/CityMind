@@ -1,13 +1,13 @@
 """
-Street models of CityMind: cars, a bus, pedestrians, a traffic light and a lamp.
+Street models of CityMind: vehicles, people (people.py), trees (trees.py), a traffic light and a lamp.
 
   pip install bpy        (Blender as a Python module), then
-  python assets/blender/street.py [preview.png]
+  python assets/blender/street.py
 
 Writes public/models/street.glb. Sizes are metres, the front looks along -Y, which becomes +Z in glTF.
-Colours are stored per vertex. The UV channel carries two codes for the shaders in components/scene/street.ts:
-  u  part that takes a colour of the instance   0 none, 1 paint | people: 1/3 shirt, 2/3 trousers, 1 skin
-  v  moving or shining part                     vehicles: 1/2 tail light, 1 head light
+Colours are stored per vertex. The UV channel carries two codes for the shaders in components/scene/street/models.ts:
+  u  part that takes a colour of the instance   0 none, 1 paint | people: 0.2 hair, 0.4 shirt, 0.6 trousers, 1 skin
+  v  moving or shining part                     vehicles: 0.1 and 0.2 blue light, 1/2 tail light, 1 head light | trees: 1 leaves
                                                 people: 1/4 and 1/2 legs, 3/4 and 1 arms
                                                 traffic light: 1/3 red, 2/3 yellow, 1 green | lamp: 1 glow
 """
@@ -15,117 +15,28 @@ import math
 import os
 import sys
 
-import bpy  # first: it makes the two modules below available
-import bmesh
-from mathutils import Matrix, Vector
-from mathutils.bvhtree import BVHTree
+import bpy  # first: it makes the modules below available
+from mathutils import Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from kit import BLACK, CHROME, GLASS, HEAD, RIM, TAIL, TRIM, WHITE, Model, ball, box, hexa, hull, lerp, tube  # noqa: E402
+from pack import pack  # noqa: E402
+from people import people  # noqa: E402
+from trees import trees  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-WHITE, GLASS, BLACK, TRIM = (1, 1, 1), (0.018, 0.028, 0.04), (0.012, 0.012, 0.014), (0.035, 0.037, 0.04)
-RIM, CHROME = (0.42, 0.44, 0.47), (0.5, 0.52, 0.55)
-HEAD, TAIL = (0.6, 0.66, 0.7), (0.45, 0.015, 0.01)
-SHIRT, PANTS, SKIN = 1 / 3, 2 / 3, 1
+RED, BLUE = (0.8, 0.02, 0.015), (0.01, 0.06, 0.8)
 
 
-class Model:
-    """Collects parts into one mesh with a colour and two codes per face."""
-
-    def __init__(self, name):
-        self.name, self.bm, self.shell = name, bmesh.new(), None
-        self.col = self.bm.loops.layers.float_color.new("Color")
-        self.uv = self.bm.loops.layers.uv.new("UVMap")
-
-    def _paint(self, faces, color, u, v, smooth):
-        for f in faces:
-            f.smooth = smooth
-            for loop in f.loops:
-                loop[self.col] = (*color, 1)
-                loop[self.uv].uv = (u, 1 - v)
-
-    def add(self, part, color, u=0.0, v=0.0, smooth=False, bevel=0.0, segments=1):
-        """Moves a temporary bmesh into the model."""
-        if bevel:
-            edges = [e for e in part.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > 0.5]
-            bmesh.ops.bevel(part, geom=edges, offset=bevel, segments=segments, affect="EDGES", profile=0.6)
-        bmesh.ops.recalc_face_normals(part, faces=part.faces)
-        self.shell = self.shell or BVHTree.FromBMesh(part)  # the first part of a car is its body
-        verts = {p: self.bm.verts.new(p.co) for p in part.verts}
-        faces = [self.bm.faces.new([verts[p] for p in f.verts]) for f in part.faces]
-        self._paint(faces, color, u, v, smooth)
-        part.free()
-
-    def quad(self, points, color, u=0.0, v=0.0):
-        """One visible side. Points go counterclockwise when seen from outside."""
-        self._paint([self.bm.faces.new([self.bm.verts.new(p) for p in points])], color, u, v, False)
-
-    def finish(self):
-        mesh = bpy.data.meshes.new(self.name)
-        bmesh.ops.triangulate(self.bm, faces=self.bm.faces)
-        self.bm.to_mesh(mesh)
-        self.bm.free()
-        obj = bpy.data.objects.new(self.name, mesh)
-        bpy.context.collection.objects.link(obj)
-        mesh.color_attributes.active_color_index = 0
-        mesh.materials.append(MATERIAL)
-        return obj
-
-
-def hexa(corners):
-    """Block from 8 corners: 4 of the bottom and 4 of the top, in the same order."""
-    bm = bmesh.new()
-    v = [bm.verts.new(c) for c in corners]
-    for f in ((3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
-        bm.faces.new([v[i] for i in f])
-    return bm
-
-
-def box(x, y, z, sx, sy, sz, top=1.0, top_y=None):
-    """Centre in x and y, bottom in z. The top can be narrower."""
-    a, b, c, d = sx / 2, sy / 2, sx / 2 * top, sy / 2 * (top if top_y is None else top_y)
-    return hexa([(x - a, y - b, z), (x + a, y - b, z), (x + a, y + b, z), (x - a, y + b, z),
-                 (x - c, y - d, z + sz), (x + c, y - d, z + sz), (x + c, y + d, z + sz), (x - c, y + d, z + sz)])
-
-
-def tube(radius, depth, sides, at, axis="Z", tip=None):
-    bm = bmesh.new()
-    turn = {"X": Matrix.Rotation(math.pi / 2, 4, "Y"), "Y": Matrix.Rotation(math.pi / 2, 4, "X"), "Z": Matrix.Identity(4)}[axis]
-    bmesh.ops.create_cone(bm, cap_ends=True, segments=sides, radius1=radius, radius2=radius if tip is None else tip, depth=depth, matrix=Matrix.Translation(at) @ turn)
-    return bm
-
-
-def ball(radius, at, scale=(1, 1, 1), u=8, v=6):
-    bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=u, v_segments=v, radius=radius, matrix=Matrix.Translation(at) @ Matrix.Diagonal((*scale, 1)))
-    return bm
-
-
-def hull(sections):
-    """Body shell from cross sections along the car: (y, half width, bottom, side height, half width on top, top height)."""
-    bm = bmesh.new()
-    rings = [[bm.verts.new(p) for p in ((-w * 0.94, y, lo), (-w, y, lo + (side - lo) * 0.45), (-w * 0.985, y, side), (-t, y, top),
-                                        (t, y, top), (w * 0.985, y, side), (w, y, lo + (side - lo) * 0.45), (w * 0.94, y, lo))]
-             for y, w, lo, side, t, top in sections]
-    for a, b in zip(rings, rings[1:]):
-        for i in range(8):
-            bm.faces.new((a[i], a[(i + 1) % 8], b[(i + 1) % 8], b[i]))
-    bm.faces.new(rings[0])
-    bm.faces.new(rings[-1])
-    return bm
-
-
-def wheels(m, axles, track, radius, width=0.22, sides=12):
+def wheels(m, axles, track, radius, width=0.22, sides=12, arch=1.2):
     for y in axles:
         for s in (-1, 1):
             x = s * track
             # Dark arch behind the wheel, tyre, rim and hub
-            m.add(tube(radius * 1.2, 0.03, 14, (x + s * 0.018, y, radius * 1.06), "X"), BLACK)
+            m.add(tube(radius * arch, 0.03, 14, (x + s * 0.018, y, radius * 1.06), "X"), BLACK)
             m.add(tube(radius, width, sides, (x - s * (width / 2 - 0.05), y, radius), "X"), TRIM)
             m.add(tube(radius * 0.64, 0.02, 10, (x + s * 0.056, y, radius), "X"), RIM)
             m.add(tube(radius * 0.2, 0.03, 6, (x + s * 0.062, y, radius), "X"), CHROME)
-
-
-def lerp(a, b, t):
-    return Vector(a) + (Vector(b) - Vector(a)) * t
 
 
 def pane(m, a, b, c, d, inset, lift, color=GLASS):
@@ -161,6 +72,8 @@ def cabin(m, base, roof, posts, u=1):
 def lamps(m, front, rear, width, zf, zr, w=0.36, h=0.13):
     """Lenses lie on the body: rays find its surface behind every point of a small grid."""
     for y, z, look, color, code in ((front, zf, 1, HEAD, 1), (rear, zr, -1, TAIL, 0.5)):
+        if y is None:
+            continue
         for s in (-1, 1):
             grid = []
             for j in range(3):
@@ -191,7 +104,23 @@ def details(m, length, width, belt, door_ys, plate=True):
             m.add(box(s * (width - 0.004), y + 0.14, 0.32, 0.012, 0.014, belt - 0.4), BLACK)
 
 
-def sedan(name, sign=False):
+def light_bar(m, y, z, width, depth=0.3, colors=(RED, BLUE)):
+    """Codes 0.1 and 0.2 blink in turn while the crew is on duty."""
+    m.add(box(0, y, z, width, depth * 0.8, 0.05), BLACK)
+    for i, s in enumerate((-1, 1)):
+        m.add(box(s * width * 0.27, y, z + 0.05, width * 0.42, depth, 0.12, 0.86), colors[i], v=0.1 * (i + 1), bevel=0.015)
+    m.add(box(0, y, z + 0.05, width * 0.1, depth * 0.9, 0.1), CHROME)
+
+
+def cross(m, x, y, z, size):
+    """Red cross on a side wall."""
+    t = size / 3
+    m.add(box(x, y, z - size / 2, 0.016, t, size), RED)
+    for d in (-t, t):
+        m.add(box(x, y + d, z - t / 2, 0.016, t, t), RED)
+
+
+def sedan(name, sign=False, police=False):
     m = Model(name)
     m.add(hull([(-2.27, 0.74, 0.3, 0.58, 0.6, 0.64), (-2.12, 0.86, 0.2, 0.66, 0.74, 0.76), (-1.0, 0.9, 0.18, 0.82, 0.78, 0.93), (0.2, 0.9, 0.18, 0.86, 0.8, 0.95),
                 (1.55, 0.9, 0.18, 0.86, 0.78, 0.98), (2.12, 0.85, 0.22, 0.82, 0.72, 0.94), (2.27, 0.76, 0.34, 0.72, 0.62, 0.8)]), WHITE, 1, smooth=True)
@@ -204,6 +133,70 @@ def sedan(name, sign=False):
         for s in (-1, 1):
             for k in range(10):
                 m.add(box(s * 0.905, -0.95 + k * 0.2, 0.56 + (k % 2) * 0.07, 0.012, 0.1, 0.07), BLACK)
+    if police:
+        light_bar(m, 0.2, 1.43, 1.1)
+        for s in (-1, 1):
+            m.add(box(s * 0.903, 0.03, 0.5, 0.014, 2.0, 0.17), BLUE)
+            m.add(box(s * 0.903, 0.03, 0.7, 0.014, 2.0, 0.035), RED)
+        m.add(box(0, -1.62, 0.862, 1.1, 0.34, 0.012), BLUE)
+        m.add(box(0, -2.33, 0.34, 1.1, 0.05, 0.3), BLACK)
+    return m.finish()
+
+
+def coupe():
+    """Sports car with the engine in front: long bonnet, low roof, small wing."""
+    m = Model("car_sport")
+    m.add(hull([(-2.2, 0.72, 0.2, 0.44, 0.56, 0.5), (-2.05, 0.9, 0.13, 0.56, 0.74, 0.64), (-1.36, 0.95, 0.12, 0.76, 0.76, 0.81), (-0.4, 0.92, 0.12, 0.76, 0.76, 0.86), (0.7, 0.92, 0.12, 0.78, 0.76, 0.88),
+                (1.35, 0.97, 0.14, 0.82, 0.74, 0.92), (2.02, 0.92, 0.2, 0.8, 0.72, 0.9), (2.18, 0.82, 0.32, 0.72, 0.64, 0.8)]), WHITE, 1, smooth=True)
+    cabin(m, (-0.62, 1.72, 0.76, 0.66, 0.82), (0.16, 0.78, 0.56, 0.52, 1.24), (0.08, 0.62))
+    details(m, 4.3, 0.92, 0.82, (-0.3, 0.6))
+    lamps(m, -2.12, 2.12, 0.86, 0.46, 0.68, 0.34, 0.09)
+    m.add(box(0, 2.02, 1.03, 1.5, 0.24, 0.035), WHITE, 1)
+    for s in (-1, 1):
+        m.add(box(s * 0.55, 2.04, 0.88, 0.04, 0.14, 0.16), BLACK)
+        m.add(box(s * 0.3, -1.25, 0.782, 0.16, 0.5, 0.03), BLACK)
+        m.add(tube(0.055, 0.08, 8, (s * 0.45, 2.2, 0.27), "Y"), CHROME)
+    wheels(m, (-1.36, 1.34), 0.92, 0.33, 0.26, 14, 1.09)
+    return m.finish()
+
+
+def supercar():
+    """Wedge with the engine behind the seats."""
+    m = Model("car_super")
+    m.add(hull([(-2.25, 0.8, 0.12, 0.3, 0.6, 0.34), (-2.0, 0.94, 0.1, 0.44, 0.74, 0.5), (-1.36, 0.99, 0.1, 0.72, 0.8, 0.735), (-0.9, 0.97, 0.1, 0.7, 0.74, 0.74), (-0.3, 0.96, 0.1, 0.72, 0.76, 0.8), (0.6, 0.97, 0.1, 0.78, 0.78, 0.86),
+                (1.3, 1.01, 0.12, 0.84, 0.78, 0.92), (2.05, 0.97, 0.2, 0.84, 0.78, 0.92), (2.2, 0.9, 0.34, 0.78, 0.7, 0.86)]), WHITE, 1, smooth=True)
+    cabin(m, (-1.12, 1.75, 0.76, 0.6, 0.72), (0.02, 0.6, 0.52, 0.48, 1.13), (0.1, 0.56))
+    m.add(box(0, -2.18, 0.1, 1.7, 0.2, 0.05), BLACK)
+    m.add(box(0, 2.16, 0.18, 1.5, 0.12, 0.22), BLACK)
+    m.add(box(0, 1.98, 1.13, 1.78, 0.3, 0.04), BLACK)
+    for i in range(4):
+        m.add(box(0, 1.05 + i * 0.17, 0.965 - i * 0.012, 0.8 - i * 0.05, 0.08, 0.03), BLACK)
+    for s in (-1, 1):
+        m.add(box(s * 0.62, 1.99, 0.9, 0.05, 0.2, 0.24), BLACK)
+        m.add(hexa([(s * 0.965 - 0.02, 0.35, 0.36), (s * 0.965 + 0.02, 0.35, 0.36), (s * 0.99 + 0.02, 0.86, 0.36), (s * 0.99 - 0.02, 0.86, 0.36), (s * 0.965 - 0.02, 0.5, 0.68), (s * 0.965 + 0.02, 0.5, 0.68), (s * 0.99 + 0.02, 0.86, 0.72), (s * 0.99 - 0.02, 0.86, 0.72)]), BLACK)
+        m.add(box(s * 1.0, -0.62, 0.8, 0.2, 0.1, 0.1), WHITE, 1)
+        m.add(tube(0.07, 0.08, 9, (s * 0.2, 2.22, 0.42), "Y"), CHROME)
+    lamps(m, -2.12, 2.14, 0.88, 0.36, 0.7, 0.36, 0.06)
+    wheels(m, (-1.36, 1.32), 0.955, 0.34, 0.28, 14, 1.07)
+    return m.finish()
+
+
+def pickup():
+    m = Model("car_pickup")
+    m.add(hull([(-2.6, 0.82, 0.42, 0.82, 0.72, 0.9), (-2.45, 0.95, 0.34, 0.92, 0.84, 1.04), (-1.3, 0.97, 0.32, 1.05, 0.88, 1.14), (0.6, 0.97, 0.32, 1.05, 0.88, 1.14), (0.62, 0.97, 0.32, 0.7, 0.9, 0.74), (2.55, 0.96, 0.36, 0.7, 0.9, 0.74)]), WHITE, 1, smooth=True)
+    cabin(m, (-1.42, 0.62, 0.87, 0.87, 1.11), (-0.75, 0.42, 0.7, 0.7, 1.74), (0.05, 0.5, 0.95))
+    for s in (-1, 1):
+        m.add(box(s * 0.92, 1.6, 0.7, 0.09, 1.95, 0.45), WHITE, 1, bevel=0.02)
+        m.add(box(s * 0.92, 1.6, 1.15, 0.1, 1.95, 0.03), BLACK)
+        m.add(box(s * 0.84, 2.57, 0.78, 0.13, 0.05, 0.32), TAIL, v=0.5)
+        m.add(tube(0.03, 1.0, 6, (s * 0.72, 0.72, 1.45)), CHROME)
+    m.add(box(0, 2.53, 0.7, 1.75, 0.07, 0.45), WHITE, 1, bevel=0.02)
+    m.add(box(0, 0.72, 1.7, 1.5, 0.06, 0.06), CHROME)
+    m.add(box(0, 1.6, 0.74, 1.74, 1.85, 0.03), TRIM)
+    m.add(box(-0.35, 1.3, 0.77, 0.7, 0.6, 0.38), (0.28, 0.17, 0.08))
+    details(m, 5.2, 0.97, 1.1, (-1.0, -0.2, 0.5))
+    lamps(m, -2.54, None, 0.86, 0.8, 0.8, 0.32, 0.17)
+    wheels(m, (-1.65, 1.62), 0.95, 0.4, 0.26)
     return m.finish()
 
 
@@ -231,8 +224,8 @@ def suv():
     return m.finish()
 
 
-def van():
-    m = Model("car_van")
+def van(name="car_van", ambulance=False):
+    m = Model(name)
     m.add(hull([(-2.6, 0.84, 0.36, 0.8, 0.74, 0.9), (-2.45, 0.97, 0.26, 0.92, 0.86, 1.05), (-1.9, 1.0, 0.24, 1.1, 0.9, 1.24), (2.5, 1.0, 0.24, 1.1, 0.92, 1.24), (2.6, 0.97, 0.36, 1.08, 0.9, 1.22)]), WHITE, 1, smooth=True)
     b = [(-0.94, -2.0, 1.2), (0.94, -2.0, 1.2), (0.95, 2.58, 1.2), (-0.95, 2.58, 1.2)]
     t = [(-0.82, -1.3, 2.25), (0.82, -1.3, 2.25), (0.86, 2.54, 2.3), (-0.86, 2.54, 2.3)]
@@ -248,6 +241,74 @@ def van():
     details(m, 5.2, 1.0, 1.15, (-1.5, -0.65))
     lamps(m, -2.54, 2.57, 0.88, 0.76, 0.8, 0.3, 0.2)
     wheels(m, (-1.75, 1.6), 0.982, 0.36)
+    if ambulance:
+        light_bar(m, -1.0, 2.26, 1.4, colors=(BLUE, BLUE))
+        light_bar(m, 2.35, 2.3, 1.2, 0.18, (BLUE, BLUE))
+        for s in (-1, 1):
+            m.add(box(s * 1.004, 0.3, 0.8, 0.014, 4.3, 0.22), RED)
+            cross(m, s * 0.965, 1.55, 1.72, 0.55)
+        m.add(box(0, -2.2, 1.17, 0.9, 0.3, 0.012), RED)
+    return m.finish()
+
+
+def cab(m, y0, y1, width, low, high, paint=1):
+    """Upright cab of a lorry with a big windscreen. The front is at y0."""
+    a, b = width / 2, width / 2 * 0.93
+    m.add(hexa([(-a, y0, low), (a, y0, low), (a, y1, low), (-a, y1, low), (-b, y0 + 0.22, high), (b, y0 + 0.22, high), (b, y1, high), (-b, y1, high)]), WHITE, paint, bevel=0.09, segments=2, smooth=True)
+    at = lambda z: y0 + 0.22 * (z - low) / (high - low) - 0.012
+    wide = lambda z: a + (b - a) * (z - low) / (high - low)
+    lo, hi = low + (high - low) * 0.5, high - 0.22
+    m.quad([(-a * 0.86, at(lo), lo), (a * 0.86, at(lo), lo), (b * 0.88, at(hi), hi), (-b * 0.88, at(hi), hi)], GLASS)
+    for s in (-1, 1):
+        q = [(s * (wide(z) + 0.012), y, z) for y, z in ((y0 + 0.42, lo), (y1 - 0.25, lo), (y1 - 0.25, hi), (y0 + 0.5, hi))]
+        m.quad(q if s > 0 else [q[1], q[0], q[3], q[2]], GLASS)
+        m.add(box(s * (a + 0.13), y0 + 0.12, lo + 0.05, 0.08, 0.12, 0.42), BLACK)
+        m.add(box(s * a * 0.74, y0 - 0.02, low + 0.22, 0.34, 0.08, 0.18), HEAD, v=1)
+        m.add(box(s * (a + 0.004), y1 - 0.5, lo - 0.2, 0.02, 0.18, 0.04), CHROME)
+    m.add(box(0, y0 - 0.02, low + 0.02, width * 0.98, 0.14, 0.17), TRIM)
+    m.add(box(0, y0 - 0.005, low + 0.5, width * 0.6, 0.05, 0.3), BLACK)
+
+
+def fire_truck():
+    m = Model("truck_fire")
+    m.add(box(0, 0.2, 0.5, 2.1, 7.6, 0.25), TRIM)
+    cab(m, -4.1, -1.75, 2.4, 0.5, 2.75)
+    m.add(box(0, 1.25, 0.72, 2.42, 5.7, 2.0), WHITE, 1, bevel=0.05)
+    for s in (-1, 1):
+        for i in range(3):
+            y = -0.75 + i * 1.62 + (0.35 if i == 2 else 0)
+            m.add(box(s * 1.212, y, 1.32 if i == 1 else 0.95, 0.02, 1.3, 1.1 if i == 1 else 1.47), (0.4, 0.42, 0.45))
+            for k in range(6):
+                m.add(box(s * 1.224, y, 1.42 + k * 0.16, 0.012, 1.26, 0.02), TRIM)
+        m.add(box(s * 1.216, 1.25, 2.5, 0.02, 5.6, 0.1), (0.85, 0.85, 0.85))
+        m.add(box(s * 1.205, -2.85, 1.33, 0.02, 1.8, 0.1), (0.85, 0.85, 0.85))
+        # Ladder: two rails and rungs
+        m.add(box(s * 0.36, 0.6, 3.05, 0.08, 6.6, 0.16), (0.55, 0.57, 0.6))
+        m.add(box(s * 1.0, 4.11, 0.85, 0.22, 0.04, 0.42), TAIL, v=0.5)
+        m.add(box(s * 0.5, 1.6, 2.72, 0.1, 0.5, 0.34), TRIM)
+    for i in range(14):
+        m.add(box(0, -2.5 + i * 0.48, 3.1, 0.72, 0.05, 0.05), (0.55, 0.57, 0.6))
+    m.add(tube(0.42, 0.2, 12, (0, 3.2, 2.82)), TRIM)
+    for i in range(8):
+        m.add(box(-1.05 + i * 0.3, 4.115, 0.55, 0.15, 0.03, 0.16), (0.9, 0.8, 0.05) if i % 2 else RED)
+    light_bar(m, -2.7, 2.75, 1.9, 0.34, (BLUE, BLUE))
+    light_bar(m, 3.95, 2.72, 1.6, 0.16, (BLUE, BLUE))
+    wheels(m, (-2.95, 2.55), 1.19, 0.5, 0.32, 14, 1.12)
+    return m.finish()
+
+
+def truck():
+    m = Model("truck_box")
+    m.add(box(0, 0.2, 0.55, 1.0, 6.6, 0.22), TRIM)
+    cab(m, -3.55, -1.75, 2.3, 0.5, 2.6)
+    m.add(box(0, 0.98, 0.85, 2.42, 5.1, 2.35), (0.72, 0.73, 0.74), bevel=0.03)
+    for s in (-1, 1):
+        m.add(box(s * 1.214, 0.98, 1.6, 0.012, 4.7, 0.5), WHITE, 1)
+        m.add(box(s * 1.0, 0.7, 0.5, 0.06, 2.2, 0.3), TRIM)
+        m.add(box(s * 0.95, 3.52, 0.62, 0.3, 0.05, 0.16), TAIL, v=0.5)
+        m.add(box(s * 0.3, 3.54, 0.95, 0.03, 0.03, 2.1), CHROME)
+    m.add(box(0, 3.535, 0.9, 0.02, 0.015, 2.2), BLACK)
+    wheels(m, (-2.6, 2.1), 1.14, 0.47, 0.3, 12, 1.12)
     return m.finish()
 
 
@@ -291,46 +352,6 @@ def far(name, length, width, height, roof):
     return m.finish()
 
 
-def person(name, height, dress=False, hair=(0.05, 0.03, 0.02), long_hair=False, bag=None):
-    """Upright figure. The shader swings the limbs around the hips and the shoulders."""
-    m, k = Model(name), height / 1.76
-    p = lambda x, y, z: (x * k, y * k, z * k)
-    shoulder = 0.2 if not dress else 0.175
-    for s, leg, arm in ((-1, 0.25, 1.0), (1, 0.5, 0.75)):
-        x = s * 0.09
-        m.add(tube(0.058 * k, 0.8 * k, 6, p(x, 0, 0.48), tip=0.085 * k), WHITE, SKIN if dress else PANTS, leg, smooth=True)
-        m.add(box(x * k, -0.045 * k, 0, 0.1 * k, 0.27 * k, 0.09 * k, 0.8), BLACK, v=leg)
-        m.add(tube(0.036 * k, 0.56 * k, 6, p(s * (shoulder + 0.035), 0, 1.13), tip=0.052 * k), WHITE, SHIRT, arm, smooth=True)
-        m.add(ball(0.045 * k, p(s * (shoulder + 0.035), 0, 0.82), u=6, v=4), WHITE, SKIN, arm, smooth=True)
-    if dress:
-        m.add(tube(0.25 * k, 0.56 * k, 9, p(0, 0, 0.8), tip=0.13 * k), WHITE, PANTS, smooth=True)
-    else:
-        m.add(box(0, 0, 0.82 * k, 0.31 * k, 0.2 * k, 0.16 * k), WHITE, PANTS, bevel=0.03 * k, smooth=True)
-    waist = 0.27 if dress else 0.32
-    m.add(hexa([p(-waist / 2, -0.09, 0.96), p(waist / 2, -0.09, 0.96), p(waist / 2, 0.09, 0.96), p(-waist / 2, 0.09, 0.96),
-                p(-shoulder, -0.1, 1.44), p(shoulder, -0.1, 1.44), p(shoulder, 0.1, 1.44), p(-shoulder, 0.1, 1.44)]), WHITE, SHIRT, bevel=0.045 * k, segments=2, smooth=True)
-    m.add(tube(0.05 * k, 0.12 * k, 6, p(0, 0, 1.48)), WHITE, SKIN, smooth=True)
-    grow = 1.18 if height < 1.4 else 1
-    m.add(ball(0.105 * k * grow, p(0, -0.005, 1.63), (0.92, 1, 1.18), 8, 7), WHITE, SKIN, smooth=True)
-    m.add(ball(0.114 * k * grow, p(0, 0.022, 1.66), (0.96, 1, 1.12), 8, 6), hair, smooth=True)
-    if long_hair:
-        m.add(box(0, 0.085 * k, 1.36 * k, 0.17 * k, 0.07 * k, 0.32 * k), hair, bevel=0.025 * k, smooth=True)
-    if bag:
-        m.add(box(0, 0.16 * k, 1.02 * k, 0.27 * k, 0.15 * k, 0.4 * k, 0.86), bag, bevel=0.04 * k, smooth=True)
-    return m.finish()
-
-
-def person_far():
-    """A few boxes with the same codes, for people who are only some pixels high."""
-    m = Model("person_far")
-    for s, leg, arm in ((-1, 0.25, 1.0), (1, 0.5, 0.75)):
-        m.add(box(s * 0.08, 0, 0, 0.13, 0.15, 0.88), WHITE, PANTS, leg)
-        m.add(box(s * 0.24, 0, 0.82, 0.09, 0.1, 0.6), WHITE, SHIRT, arm)
-    m.add(box(0, 0, 0.88, 0.36, 0.2, 0.58), WHITE, SHIRT)
-    m.add(box(0, 0, 1.48, 0.19, 0.21, 0.28), (0.45, 0.4, 0.38), SKIN)
-    return m.finish()
-
-
 def signal():
     """Stands at a corner, the lights look along -Y."""
     m = Model("signal")
@@ -355,54 +376,44 @@ def lamp():
     return m.finish()
 
 
-def preview(path, objects):
-    """Contact sheet for a look at the models, painted like in the game."""
-    paint = [(0.55, 0.05, 0.04), (0.05, 0.16, 0.35), (0.75, 0.76, 0.78), (0.03, 0.035, 0.04), (0.85, 0.5, 0.04), (0.85, 0.5, 0.04)]
-    places = {"car_sedan": (-6, 0), "car_hatch": (-3, 0), "car_suv": (0, 0), "car_van": (3, 0), "car_taxi": (6, 0), "bus": (-9.6, 3.2), "car_far": (9, 0), "bus_far": (12.4, 3.2),
-              "person_man": (-2.6, -4.6), "person_woman": (-1.4, -4.6), "person_child": (-0.4, -4.6), "person_student": (0.6, -4.6), "person_far": (1.5, -4.6), "signal": (2.6, -4.6), "lamp": (4.4, -4)}
-    scene = bpy.context.scene
-    copies = []
-    for i, o in enumerate(objects):
-        c = o.copy(); c.data = o.data.copy(); scene.collection.objects.link(c); copies.append(c)
-        c.location = (*places[o.name], 0); c.rotation_euler.z = 0.55 if not o.name.startswith("person") else 0.4
-        col, uv = c.data.color_attributes[0].data, c.data.uv_layers[0].data
-        for a, b in zip(col, uv):
-            u = b.uv[0]
-            if u > 0.01:
-                a.color = (*({1: (0.1, 0.35, 0.4), 2: (0.06, 0.08, 0.14), 3: (0.62, 0.36, 0.24)}[round(u * 3)] if o.name.startswith("person") else paint[i % 6]), 1)
-        o.hide_render = True
-    bpy.ops.mesh.primitive_plane_add(size=200)
-    ground = bpy.context.object
-    floor = bpy.data.materials.new("floor"); floor.use_nodes = True
-    floor.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.35, 0.36, 0.38, 1); ground.data.materials.append(floor)
-    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN")); sun.data.energy = 3.2; sun.data.angle = 0.1; sun.rotation_euler = (0.7, 0.25, 0.5); scene.collection.objects.link(sun)
-    world = bpy.data.worlds.new("w"); world.use_nodes = True; world.node_tree.nodes["Background"].inputs[0].default_value = (0.55, 0.68, 0.85, 1); world.node_tree.nodes["Background"].inputs[1].default_value = 0.7; scene.world = world
-    cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); scene.collection.objects.link(cam); scene.camera = cam
-    cam.data.lens = 48; cam.location = (1.4, -21, 9.5); cam.rotation_euler = (Vector((0.9, 0.4, 0.9)) - cam.location).to_track_quat("-Z", "Y").to_euler()
-    scene.render.engine = "CYCLES"; scene.cycles.samples = 24; scene.cycles.use_denoising = False
-    scene.view_settings.view_transform = "Standard"
-    scene.render.resolution_x, scene.render.resolution_y, scene.render.filepath = 1800, 800, os.path.abspath(path)
-    bpy.ops.render.render(write_still=True)
+def boat(name, length, width, cabin_y, cabin_length, height, decks):
+    """The front looks along -Y, the water line is at z = 0."""
+    m, a, w = Model(name), length / 2, width / 2
+    top = 0.55 + length * 0.03
+    m.add(hull([(-a, 0.06, 0.25, top + 0.2, 0.05, top + 0.24), (-a * 0.8, w * 0.5, -0.1, top + 0.12, w * 0.48, top + 0.16), (-a * 0.45, w * 0.92, -0.25, top + 0.04, w * 0.88, top + 0.08), (a * 0.3, w, -0.25, top, w * 0.96, top + 0.04), (a, w * 0.88, -0.2, top, w * 0.84, top + 0.04)]), WHITE, 1, smooth=True)
+    m.add(box(0, 0.05 * length, top + 0.02, width * 0.8, length * 0.72, 0.05), (0.32, 0.19, 0.09))
+    z = top + 0.05
+    for d in range(decks):
+        k = 1 - d * 0.28
+        m.add(box(0, cabin_y + d * cabin_length * 0.06, z, width * 0.72 * (1 - d * 0.12), cabin_length * k, height, 0.95), (0.82, 0.82, 0.8), bevel=0.05)
+        for s in (-1, 1):
+            n = max(2, round(cabin_length * k / 1.3))
+            for i in range(n):
+                y = cabin_y + d * cabin_length * 0.06 + ((i + 0.5) / n - 0.5) * cabin_length * k * 0.92
+                m.add(box(s * width * 0.352 * (1 - d * 0.12), y, z + height * 0.42, 0.04, cabin_length * k / n * 0.66, height * 0.38), (0.1, 0.13, 0.16), v=0.05)
+        m.add(box(0, cabin_y + d * cabin_length * 0.06 - cabin_length * k / 2 + 0.02, z + height * 0.42, width * 0.58, 0.06, height * 0.4), GLASS)
+        z += height
+    m.add(box(0, cabin_y, z, width * 0.66, cabin_length * (1 - (decks - 1) * 0.28) * 1.06, 0.07), WHITE, 1)
+    m.add(tube(0.03, 0.9, 6, (0, cabin_y + 0.3, z + 0.45)), CHROME)
+    m.add(ball(0.09, (0, cabin_y + 0.3, z + 0.95), u=6, v=4), HEAD, v=1)
+    for s in (-1, 1):
+        m.add(box(s * width * 0.3, -a * 0.72, top + 0.2, 0.12, 0.12, 0.12), HEAD, v=1)
+        for i in range(int(length / 2)):
+            m.add(tube(0.018, 0.5, 5, (s * w * 0.86, a * 0.92 - i * 1.3, top + 0.28)), CHROME)
+        m.add(box(s * w * 0.86, a * 0.92 - (int(length / 2) - 1) * 0.65, top + 0.52, 0.03, (int(length / 2) - 1) * 1.3, 0.03), CHROME)
+    return m.finish()
 
-
-bpy.ops.wm.read_factory_settings(use_empty=True)
-MATERIAL = bpy.data.materials.new("street")
-MATERIAL.use_nodes = True
-_nodes = MATERIAL.node_tree
-_attribute = _nodes.nodes.new("ShaderNodeVertexColor")
-_attribute.layer_name = "Color"
-_nodes.links.new(_attribute.outputs["Color"], _nodes.nodes["Principled BSDF"].inputs["Base Color"])
-_nodes.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.35
 
 models = [
-    sedan("car_sedan"), hatch(), suv(), van(), sedan("car_taxi", True), bus(), far("car_far", 4.4, 1.8, 1.4, (0.2, 2.6)), far("bus_far", 11.6, 2.5, 2.9, (0, 11.2)),
-    person("person_man", 1.8), person("person_woman", 1.68, True, (0.12, 0.05, 0.02), True), person("person_child", 1.25, hair=(0.2, 0.1, 0.04)), person("person_student", 1.74, hair=(0.03, 0.02, 0.02), bag=(0.09, 0.12, 0.16)), person_far(),
-    signal(), lamp(),
+    sedan("car_sedan"), hatch(), suv(), van(), sedan("car_taxi", True), coupe(), supercar(), pickup(), sedan("car_police", police=True), van("car_ambulance", True), fire_truck(), truck(), bus(),
+    far("car_far", 4.4, 1.8, 1.4, (0.2, 2.6)), far("truck_far", 7.6, 2.4, 2.8, (0, 7.2)), far("bus_far", 11.6, 2.5, 2.9, (0, 11.2)),
+    boat("boat_motor", 8.5, 2.7, 0.2, 3.0, 1.25, 1), boat("boat_ferry", 23, 5.4, 1.0, 15, 1.75, 2),
+    *people(), signal(), lamp(), *trees(),
 ]
 for o in models:
     print(f"{o.name:16} {len(o.data.polygons):5} triangles")
-target = os.path.abspath(os.path.join(ROOT, "public", "models", "street.glb"))
-bpy.ops.export_scene.gltf(filepath=target, export_format="GLB", export_yup=True, export_vertex_color="ACTIVE", export_materials="NONE", export_texcoords=True, export_normals=True, export_animations=False, export_skins=False)
-print("saved", os.path.getsize(target) // 1024, "KB")
-if len(sys.argv) > 1 and sys.argv[-1].endswith(".png"):
-    preview(sys.argv[-1], models)
+if __name__ == "__main__" or not os.environ.get("STREET_KEEP"):
+    target = os.path.abspath(os.path.join(ROOT, "public", "models", "street.glb"))
+    bpy.ops.export_scene.gltf(filepath=target, export_format="GLB", export_yup=True, export_vertex_color="ACTIVE", export_materials="NONE", export_texcoords=True, export_normals=True, export_animations=False, export_skins=False)
+    pack(target)
+    print("saved", os.path.getsize(target) // 1024, "KB")

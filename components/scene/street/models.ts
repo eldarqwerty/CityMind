@@ -35,21 +35,27 @@ function patched(key: string, options: THREE.MeshStandardMaterialParameters, ver
   return m;
 }
 
-/** aState.x is 1 while braking */
+/** aState: 1 while braking, 1 with blue lights on. Code 0.05 marks the windows of boats. */
 export const vehicleMaterial = () => patched("vehicle", { roughness: 0.34, metalness: 0.08 },
   { head: "", color: "vColor.rgb *= mix(vec3(1.0), instanceColor, step(0.5, uv.x));" },
   {
     color: `{ float fres = pow(1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal))), 3.0);
       float dark = 1.0 - smoothstep(0.02, 0.09, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)));
       diffuseColor.rgb = mix(diffuseColor.rgb, uSky, fres * 0.4 + dark * 0.1 * step(vCode.x, 0.5)); }`,
-    glow: `totalEmissiveRadiance += vCode.y > 0.75 ? diffuseColor.rgb * (0.1 + 5.0 * uNight) : vCode.y > 0.25 ? vec3(1.0, 0.03, 0.02) * (0.06 + 1.1 * uNight + 1.5 * vState.x) : vec3(0.0);`,
+    glow: `if (vCode.y > 0.07 && vCode.y < 0.25) totalEmissiveRadiance += diffuseColor.rgb * (0.15 + 4.5 * vState.y * step(0.5, fract(uStreet * 1.4 + step(0.15, vCode.y) * 0.5)));
+    else if (vCode.y > 0.03 && vCode.y < 0.07) totalEmissiveRadiance += vec3(1.0, 0.72, 0.4) * uNight * 0.9;
+    totalEmissiveRadiance += vCode.y > 0.75 ? diffuseColor.rgb * (0.1 + 5.0 * uNight) : vCode.y > 0.25 ? vec3(1.0, 0.03, 0.02) * (0.06 + 1.1 * uNight + 1.5 * vState.x) : vec3(0.0);`,
   });
 
 /** aState: phase of the step, strength of the swing, tone of the skin, height relative to 1.76 m. aPants is the second colour. */
 export const personMaterial = () => patched("person", { roughness: 0.85 },
   {
-    head: "attribute vec3 aPants;",
-    color: `vColor.rgb *= uv.x < 0.2 ? vec3(1.0) : uv.x < 0.5 ? instanceColor : uv.x < 0.8 ? aPants : mix(vec3(0.78, 0.52, 0.37), vec3(0.42, 0.24, 0.15), aState.z);`,
+    head: `attribute vec3 aPants;
+      vec3 hair(float tone) {
+        float h = fract(tone * 7.13);
+        return tone > 0.7 || h < 0.3 ? vec3(0.02, 0.014, 0.011) : h < 0.58 ? vec3(0.07, 0.036, 0.018) : h < 0.78 ? vec3(0.17, 0.08, 0.03) : h < 0.93 ? vec3(0.46, 0.29, 0.12) : vec3(0.28, 0.07, 0.02);
+      }`,
+    color: `vColor.rgb *= uv.x < 0.1 ? vec3(1.0) : uv.x < 0.3 ? hair(aState.z) : uv.x < 0.5 ? instanceColor : uv.x < 0.8 ? aPants : mix(vec3(0.78, 0.52, 0.37), vec3(0.42, 0.24, 0.15), aState.z);`,
     move: `if (uv.y > 0.1) {
       float arm = step(0.6, uv.y), side = (abs(uv.y - 0.25) < 0.1 || abs(uv.y - 0.75) < 0.1) ? 1.0 : -1.0;
       float a = sin(aState.x) * side * aState.y * mix(0.5, 0.42, arm), pivot = mix(0.88, 1.4, arm) * aState.w;
@@ -58,6 +64,27 @@ export const personMaterial = () => patched("person", { roughness: 0.85 },
     }
     transformed.y += abs(cos(aState.x)) * 0.03 * aState.y;`,
   }, { glow: "totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.1;" });
+
+/** Detailed trees: moving crowns, leaves drawn by noise and small gaps at the outline. aState.x is the phase of the wind, 0 for bushes and stones. */
+export const leafMaterial = () => patched("leaf", { roughness: 1 },
+  {
+    head: "uniform float uStreet; varying vec3 vLeaf;", color: "vColor.rgb *= instanceColor; vLeaf = position;",
+    move: "{ float sway = aState.x == 0.0 ? 0.0 : 0.0016 * transformed.y * transformed.y; transformed.x += sway * sin(uStreet * 1.1 + aState.x); transformed.z += sway * cos(uStreet * 0.8 + aState.x * 1.7); }",
+  },
+  {
+    head: `varying vec3 vLeaf;
+      float lh(vec3 p) { p = fract(p * vec3(0.1031, 0.1130, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }`,
+    color: `if (vCode.y > 0.5 && vState.x == 0.0) diffuseColor.rgb *= 1.25 + 0.75 * vLeaf.y; // thin blades let the light through
+    if (vCode.y > 0.5 && vState.x != 0.0) {
+      // Cells of about 20 cm are single bunches of leaves. They blur into the average tone when they get too small.
+      vec3 q = vLeaf * 4.6, r = vLeaf * 10.5; float show = 1.0 - smoothstep(0.35, 1.1, length(fwidth(q)));
+      float n = 0.6 * lh(floor(q + 0.35 * sin(q.yzx * 1.7)) + 91.0) + 0.4 * lh(floor(r + 0.3 * sin(r.zxy * 1.3)) + 37.0);
+      diffuseColor.rgb *= mix(1.0, 0.62 + 0.76 * n, show);
+      float edge = abs(dot(normalize(vViewPosition), normalize(vNormal)));
+      if (edge < 0.42 && n < (0.42 - edge) * 1.9 * show) discard;
+    }`,
+    glow: "",
+  });
 
 /** Traffic lights (aState.y = 1, aState.x is the shift of the cycle) and street lamps. The same clock drives the cars. */
 export const poleMaterial = () => patched("pole", { roughness: 0.6 }, { head: "", color: "" }, {
@@ -111,7 +138,7 @@ export function beaconMaterial() {
         float facing = smoothstep(-0.35, 0.55, dot(normalize(vec3(aLamp.x, 0.35, aLamp.y)), to));
         float real = 0.17 * uScale / d;
         gl_PointSize = clamp(real, 6.5 * uDpr, 30.0 * uDpr);
-        vC = mix(vec3(1.0, 0.07, 0.04), vec3(1.0, 0.9, 0.7), aLamp.z) * facing * aLamp.w * uNight * smoothstep(3.0, 14.0, d) * (1.0 - 0.45 * smoothstep(60.0, 170.0, d));
+        vC = (aLamp.z > 1.5 ? vec3(0.12, 0.3, 1.0) : mix(vec3(1.0, 0.07, 0.04), vec3(1.0, 0.9, 0.7), aLamp.z) * facing) * aLamp.w * uNight * smoothstep(3.0, 14.0, d) * (1.0 - 0.45 * smoothstep(60.0, 170.0, d));
         gl_Position = projectionMatrix * mv;
         gl_Position.z -= 0.0006 * gl_Position.w;
       }`,

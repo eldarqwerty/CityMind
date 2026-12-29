@@ -1,0 +1,235 @@
+import * as THREE from "three";
+import { at, Cell, D, W, type Layout, type Rect } from "@/sim/layout";
+import { hash01 } from "@/sim/rng";
+import { uniforms } from "../materials";
+import { LAND, NOISE, noise, smooth } from "./noise";
+import { leafColor, Tree, type Spot } from "./trees";
+
+const OX = W / 2, OZ = D / 2;
+/** Distance to the plate of the city, zero on it. */
+const outside = (x: number, z: number) => Math.hypot(Math.max(0, Math.abs(x) - OX), Math.max(0, Math.abs(z) - OZ));
+/** Distance to the bank of the river, negative on the water. */
+const toBank = (layout: Layout, x: number, z: number) => { const { top, bottom } = layout.river(x + OX); return Math.max(top - OZ - z, z - bottom + OZ); };
+
+/** 0 grass, 1 sand. Sand comes from the desert around the city, the river keeps the land green. */
+export function sandAt(layout: Layout, x: number, z: number) {
+  const out = outside(x, z), inner = Math.min(OX - Math.abs(x), OZ - Math.abs(z));
+  const wide = out > 0 ? 0.52 + 0.36 * smooth(0, 14, out) - 0.42 * smooth(45, 100, out) : 0.52 - 0.42 * smooth(0, 9, inner);
+  return wide + 0.5 * (noise(x * 0.035, z * 0.035, 3) - 0.5) - 0.35 * (1 - smooth(1.5, 11, toBank(layout, x, z))) * smooth(0, 6, out);
+}
+
+export function heightAt(layout: Layout, x: number, z: number) {
+  const out = outside(x, z), bank = toBank(layout, x, z);
+  // Low dunes with a long and a steep side begin behind the last streets, hills follow
+  const run = x * 0.13 + z * 0.075 + 2.6 * noise(x * 0.045, z * 0.045, 1), t = run - Math.floor(run), ridge = t < 0.7 ? smooth(0, 0.7, t) : 1 - smooth(0.7, 1, t);
+  const dunes = ridge * 1.5 * noise(x * 0.06, z * 0.06, 2) * smooth(2, 16, out);
+  const far = Math.max(0, Math.min(1, (out - 14) / 95)), peaks = 0.5 * noise(x * 0.022, z * 0.022, 4) + 0.3 * noise(x * 0.055, z * 0.055, 5) + 0.2 * noise(x * 0.13, z * 0.13, 6);
+  const land = dunes + far * far * (3 - 2 * far) * (10 + 40 * peaks * peaks * 1.9);
+  return -0.03 + land * smooth(1.5, 30, bank) - 1.9 * (1 - smooth(-1.4, 1.7, bank));
+}
+
+/** Terrain around the city: fine beside the streets and the river, coarse in the distance. */
+export function terrain(layout: Layout) {
+  const lines = (half: number, inner: (v: number) => number) => {
+    const out: number[] = [];
+    for (let v = 0; v < half - 0.01; v += inner(v)) out.push(v);
+    for (let v = half, step = 1.3; v < 215; v += step, step *= 1.055) out.push(v);
+    return [...out.slice(1).toReversed().map((v) => -v), ...out];
+  };
+  const xs = lines(OX, () => 3), zs = lines(OZ, (v) => (v < 10 ? 0.7 : 3));
+  const position: number[] = [], sand: number[] = [], index: number[] = [];
+  for (const z of zs) for (const x of xs) { position.push(x, heightAt(layout, x, z), z); sand.push(sandAt(layout, x, z)); }
+  for (let j = 0; j + 1 < zs.length; j++) for (let i = 0; i + 1 < xs.length; i++) {
+    const inside = Math.max(Math.abs(xs[i]), Math.abs(xs[i + 1])) <= OX - 2.9 && Math.max(Math.abs(zs[j]), Math.abs(zs[j + 1])) <= OZ - 2.9;
+    if (inside) continue;
+    const a = j * xs.length + i, b = a + 1, c = a + xs.length, d = c + 1;
+    index.push(a, c, b, b, c, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute("aSand", new THREE.Float32BufferAttribute(sand, 1));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+const RIPPLE = "#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(gRipple.x, 0.0, gRipple.y, 0.0)).xyz);";
+export function terrainMaterial() {
+  const m = new THREE.MeshStandardMaterial({ roughness: 1 });
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float aSand; varying float vSand; varying vec3 vGround, vUp;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSand = aSand; vGround = position; vUp = normal;");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying float vSand; varying vec3 vGround, vUp; vec2 gRipple = vec2(0.0);${NOISE}${LAND}`)
+      .replace("#include <color_fragment>", `{ float w = max(length(dFdx(vGround.xz)), length(dFdy(vGround.xz)));
+        diffuseColor.rgb = landColor(vGround.xz, vSand, w, gRipple);
+        // Bare rock on steep slopes, wet sand at the water
+        float steep = smoothstep(0.2, 0.42, 1.0 - normalize(vUp).y + 0.16 * (fbm(vGround.xz * 0.3) - 0.5));
+        vec3 rock = mix(vec3(0.23, 0.195, 0.155), vec3(0.34, 0.29, 0.23), fbm(vec2(vGround.y * 0.9, (vGround.x + vGround.z) * 0.12)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep);
+        diffuseColor.rgb *= mix(vec3(0.5, 0.47, 0.42), vec3(1.0), smoothstep(-0.52, -0.3, vGround.y)); }`)
+      .replace("#include <normal_fragment_maps>", RIPPLE);
+  };
+  return m;
+}
+
+/** What lies in each cell: 1 free land, 0.75 lawn, 0.5 sandy bank, 0 paved. */
+export function coverTexture(layout: Layout, roads: Rect[]) {
+  const data = new Uint8Array(W * D);
+  layout.cells.forEach((c, i) => { data[i] = c === Cell.Land ? 255 : c === Cell.Park || c === Cell.Yard ? 191 : c === Cell.Water ? 128 : 0; });
+  for (const r of roads) for (let z = r.z; z < r.z + r.d; z++) data.fill(0, at(r.x, z), at(r.x, z) + r.w);
+  const t = new THREE.DataTexture(data, W, D, THREE.RedFormat);
+  t.unpackAlignment = 1;
+  t.needsUpdate = true;
+  return t;
+}
+/** The painted streets of the city with real ground between them. */
+export function plateMaterial(map: THREE.Texture, cover: THREE.Texture) {
+  const m = new THREE.MeshStandardMaterial({ map, roughness: 0.95 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uCover = { value: cover };
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vGround;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = position.xz;");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nuniform sampler2D uCover; varying vec2 vGround; vec2 gRipple = vec2(0.0);${NOISE}${LAND}`)
+      .replace("#include <color_fragment>", `{ vec2 half2 = vec2(${OX.toFixed(1)}, ${OZ.toFixed(1)});
+        float cover = texture2D(uCover, (vGround + half2) / (half2 * 2.0)).r, w = max(length(dFdx(vGround)), length(dFdy(vGround)));
+        // Kerbs and markings stay sharp however near the camera is: between two texels only one pixel is mixed
+        #ifdef USE_MAP
+        if (cover < 0.6) {
+          vec2 size = vec2(textureSize(map, 0)), q = vMapUv * size, seam = floor(q + 0.5), px = max(fwidth(q), vec2(1e-4));
+          if (max(px.x, px.y) < 1.0) diffuseColor.rgb = diffuse * textureLod(map, (seam + clamp((q - seam) / px, -0.5, 0.5)) / size, 0.0).rgb;
+        }
+        #endif
+        float fine = 1.0 - smoothstep(0.012, 0.06, w), grain = mix(0.5, 0.6 * vn(vGround * 17.0) + 0.4 * vn(vGround * 41.0), fine);
+        if (cover > 0.9) {
+          float inner = min(half2.x - abs(vGround.x), half2.y - abs(vGround.y));
+          diffuseColor.rgb = landColor(vGround, 0.52 - 0.42 * smoothstep(0.0, 9.0, inner) + 0.5 * (vn(vGround * 0.05) - 0.5), w, gRipple);
+        } else if (cover > 0.6) {
+          float a = fbm(vGround * 0.4), blades = 1.0 + 0.5 * fine * (vn(vGround * vec2(55.0, 19.0)) - 0.5);
+          diffuseColor.rgb *= mix(vec3(0.84, 0.9, 0.8), vec3(1.14, 1.08, 1.0), a) * blades * (0.9 + 0.2 * grain);
+        } else diffuseColor.rgb *= (cover > 0.3 ? 0.8 : 0.94) + (cover > 0.3 ? 0.4 : 0.12) * grain + 0.16 * (1.0 - smoothstep(0.004, 0.012, w)) * (vn(vGround * 150.0) - 0.5);
+      }`)
+      .replace("#include <normal_fragment_maps>", RIPPLE);
+  };
+  return m;
+}
+
+/** Bushes, tufts of grass and stones on free land. Only the near ones are drawn. */
+export function wildSpots(layout: Layout, taken: (x: number, z: number) => boolean): Spot[] {
+  const out: Spot[] = [];
+  const add = (x: number, y: number, z: number, i: number, sand: number) => {
+    const r = hash01(i, 91), q = hash01(i, 92), stone = r > 0.9;
+    const color = stone ? new THREE.Color().setScalar(0.75 + 0.4 * q) : new THREE.Color().setHSL(sand > 0.5 ? 0.12 : 0.2 + 0.05 * q, 0.35, 0.55 + 0.25 * q);
+    const s = stone ? 0.025 + 0.06 * q * q : (r > 0.72 ? 0.085 : 0.042) * (0.7 + 0.7 * q);
+    out.push({ x, y, z, s, h: s * (stone ? 1 : 0.8 + 0.5 * r), turn: r * 40, kind: stone ? Tree.Rock : Tree.Shrub, color, order: 0 });
+  };
+  for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+    if (layout.cells[at(x, z)] !== Cell.Land || taken(x, z)) continue;
+    const many = Math.floor(noise(x * 0.3, z * 0.3, 8) * 8);
+    for (let k = 0; k < many; k++) { const i = at(x, z) * 8 + k, px = x + 0.08 + 0.84 * hash01(i, 93) - OX, pz = z + 0.08 + 0.84 * hash01(i, 94) - OZ; add(px, 0, pz, i, sandAt(layout, px, pz)); }
+  }
+  for (let i = 0; i < 3200; i++) {
+    const side = hash01(i, 95) * 4, away = hash01(i, 96) ** 1.6 * 34 + 0.4, along = hash01(i, 97) * 2 - 1;
+    const x = side < 2 ? along * (OX + 20) : (side < 3 ? -1 : 1) * (OX + away), z = side < 2 ? (side < 1 ? -1 : 1) * (OZ + away) : along * OZ;
+    const y = heightAt(layout, x, z);
+    if (y > -0.12) add(x, y, z, 100_000 + i, sandAt(layout, x, z));
+  }
+  return out;
+}
+
+/** Woods outside: thick on the green hills, single trees in the sand. */
+export function woodSpots(layout: Layout): Spot[] {
+  const out: Spot[] = [];
+  for (let i = 0; i < 5200; i++) {
+    const a = hash01(i, 71) * Math.PI * 2, r = 46 + hash01(i, 72) * 100, x = Math.cos(a) * r * 1.12, z = Math.sin(a) * r;
+    if (outside(x, z) < 1.2) continue;
+    const y = heightAt(layout, x, z), sand = sandAt(layout, x, z), group = noise(x * 0.11, z * 0.11, 9);
+    if (y < -0.1 || toBank(layout, x, z) < 1 || group < 0.36 + 0.55 * sand) continue;
+    const kind = y > 6 && hash01(i, 76) < 0.8 ? Tree.Spruce : hash01(i, 77) < 0.5 ? Tree.Poplar : Tree.Linden, s = 1.05 + hash01(i, 74) * 0.75;
+    out.push({ x, y: y - 0.05, z, s, h: s, turn: i, kind, color: leafColor(kind, hash01(i, 75)), order: 0 });
+  }
+  return out;
+}
+
+/** Boats keep to the right and pass under the bridges between the piers. grow: they fade in and out at the ends of the river. Number 1 is a ferry. */
+export const BOATS = 4;
+export function boatAt(layout: Layout, i: number, time: number) {
+  const dir = i % 2 ? 1 : -1, ferry = i === 1, run = 190, u = ((time * (ferry ? 0.55 : 0.85 + 0.2 * i) + i * 53) % run) / run, x = (u - 0.5) * run * dir;
+  const lane = (px: number) => { const { top, bottom } = layout.river(px + OX); return (top + bottom) / 2 - OZ + 0.125 * dir * (bottom - top); };
+  const z = lane(x);
+  return { x, z, dir, ferry, turn: Math.atan2(dir * 0.6, lane(x + dir * 0.6) - z), grow: Math.min(1, 12 * Math.min(u, 1 - u)) };
+}
+
+/** River: banks, moving ripples, sky, sun, wakes of boats and the lights of the city at night. */
+export const wakes = { value: Array.from({ length: BOATS }, () => new THREE.Vector4(0, 999, 1, 0)) };
+export function waterMaterial(layout: Layout, sun: THREE.Vector3, sunColor: THREE.Color) {
+  const n = 512, banks = new Uint16Array(n * 4);
+  for (let i = 0; i < n; i++) { const { top, bottom } = layout.river(((i + 0.5) / n - 0.5) * 420 + OX); banks.set([THREE.DataUtils.toHalfFloat(top - OZ), THREE.DataUtils.toHalfFloat(bottom - OZ), 0, 0], i * 4); }
+  const texture = new THREE.DataTexture(banks, n, 1, THREE.RGBAFormat, THREE.HalfFloatType);
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  const m = new THREE.ShaderMaterial({
+    fog: true,
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uBanks: { value: texture }, uSun: { value: sun }, uSunColor: { value: sunColor }, uTime: uniforms.uTime, uNight: uniforms.uNight, uSky: uniforms.uSky, uWakes: wakes },
+    vertexShader: /* glsl */ `
+      #include <fog_pars_vertex>
+      varying vec3 vW;
+      void main() {
+        vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
+        vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: /* glsl */ `
+      #include <common>
+      #include <fog_pars_fragment>
+      uniform sampler2D uBanks; uniform vec3 uSky, uSun, uSunColor; uniform vec4 uWakes[4]; uniform float uTime, uNight; varying vec3 vW;
+      ${NOISE}
+      // Trains of waves from several sides, bent by noise so that no pattern repeats. Short ones fade with the distance.
+      float train(vec2 p, vec2 dir, float size, float speed) { float x = dot(p, dir) * size + uTime * speed; return 0.5 + 0.5 * sin(x); }
+      float waves(vec2 p, float w) {
+        vec2 q = p + 0.55 * vec2(vn(p * 0.9 + uTime * 0.11), vn(p * 0.9 + 31.0 - uTime * 0.09));
+        float gust = 0.45 + 0.9 * vn(p * vec2(0.22, 0.4) + uTime * 0.05);
+        float a = vn(p * vec2(0.8, 1.7) + vec2(uTime * 0.35, 0.0)) * 0.42;
+        float b = (train(q, vec2(0.37, 0.93), 5.2, 1.1) + train(q, vec2(-0.51, 0.86), 6.9, 1.4) + train(q, vec2(0.83, 0.56), 8.3, 1.3)) * 0.05 * (1.0 - smoothstep(0.1, 0.4, w));
+        float c = (vn(q * 9.0 + uTime * vec2(0.5, 0.7)) * 0.075 + vn(q * 19.0 - uTime * vec2(0.8, 0.6)) * 0.032) * (1.0 - smoothstep(0.03, 0.12, w));
+        return a + (b + c) * gust;
+      }
+      void main() {
+        vec2 p = vW.xz, bank = texture2D(uBanks, vec2(p.x / 420.0 + 0.5, 0.5)).rg;
+        float shore = max(0.0, min(p.y - bank.x, bank.y - p.y)), w = max(length(dFdx(p)), length(dFdy(p))), e = max(0.03, w);
+        float h0 = waves(p, w), wake = 0.0, foam = 0.0;
+        for (int i = 0; i < 4; i++) {
+          vec2 q = (p - uWakes[i].xy) * uWakes[i].z; float back = -q.x, wide = abs(q.y);
+          if (back > 0.0 && back < 9.0 && uWakes[i].w > 0.0) {
+            float arm = 0.1 * uWakes[i].w + back * 0.24, fade = exp(-back * 0.42);
+            wake += exp(-pow((wide - arm) * 9.0, 2.0)) * fade * sin(back * 9.0 - uTime * 3.0);
+            foam += exp(-pow(wide / (0.09 * uWakes[i].w + back * 0.04), 2.0)) * exp(-back * 0.75) * (0.5 + 0.8 * vn(p * 9.0)) + 0.5 * exp(-pow((wide - arm) * 14.0, 2.0)) * fade * fade;
+          }
+        }
+        float k = 0.3 * exp(-w * 5.0);
+        vec3 nrm = normalize(vec3((h0 - waves(p + vec2(e, 0.0), w)) * k / e + wake * 0.12, 1.0, (h0 - waves(p + vec2(0.0, e), w)) * k / e + wake * 0.12));
+        vec3 v = normalize(cameraPosition - vW);
+        float fres = 0.05 + 0.95 * pow(1.0 - max(dot(nrm, v), 0.0), 4.0);
+        // Shallow water at the banks is lighter and shows the sandy ground
+        float broad = fbm(p * vec2(0.09, 0.22) + uTime * 0.015), deep = 1.0 - exp(-shore * (0.62 + 0.3 * broad));
+        vec3 body = mix(vec3(0.15, 0.27, 0.22), mix(vec3(0.012, 0.075, 0.115), vec3(0.018, 0.115, 0.15), broad), deep);
+        body += vec3(0.015, 0.05, 0.05) * smoothstep(0.35, 0.65, h0);
+        vec3 day = mix(vec3(1.0), vec3(0.05, 0.1, 0.17), uNight);
+        vec3 col = mix(body * day, uSky * (0.9 + 0.25 * nrm.x), clamp(fres, 0.0, 1.0));
+        vec3 r = reflect(-v, nrm), s = normalize(uSun);
+        col += uSunColor * (pow(max(dot(r, s), 0.0), 260.0) * 2.2 + pow(max(dot(r, s), 0.0), 26.0) * 0.12);
+        // Foam that washes against the banks
+        float wash = shore - 0.1 - 0.09 * sin(uTime * 0.7 + p.x * 0.9) - 0.16 * vn(p * vec2(1.7, 2.5) + uTime * 0.12);
+        foam += (1.0 - smoothstep(0.0, 0.07 + w, abs(wash))) * (0.35 + 0.65 * vn(p * 8.0 + uTime * 0.2)) * (1.0 - smoothstep(0.2, 0.7, w));
+        col = mix(col, vec3(0.78, 0.85, 0.86) * (1.0 - 0.93 * uNight), clamp(foam, 0.0, 0.85));
+        // Windows and lamps of the embankment draw broken streaks over the water
+        float a = p.x * 3.1 + nrm.x * 1.6, dash = smoothstep(0.35, 0.8, vn(vec2(p.x * 3.0, p.y * 5.0 + uTime * 0.6)));
+        float lamp = smoothstep(0.6, 0.95, vn(vec2(a, 7.0))) * exp(-max(p.y - bank.x, 0.0) * 0.55) + smoothstep(0.6, 0.95, vn(vec2(a, 21.0))) * exp(-max(bank.y - p.y, 0.0) * 0.55);
+        col += mix(vec3(1.0, 0.6, 0.26), vec3(0.55, 0.72, 1.0), smoothstep(0.58, 0.72, vn(vec2(p.x * 0.45, 3.0)))) * lamp * (0.25 + 0.75 * dash) * uNight * 0.42;
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+  m.addEventListener("dispose", () => texture.dispose());
+  return m;
+}

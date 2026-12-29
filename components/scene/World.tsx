@@ -3,10 +3,11 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { D, W, type Layout, type Rect } from "@/sim/layout";
-import { hash01 } from "@/sim/rng";
 import { useUI, type Light } from "@/lib/ui";
 import { paintGround } from "./ground";
-import { facadeMaterial, sharedGeometries, treeMaterial, uniforms, waterMaterial } from "./materials";
+import { facadeMaterial, sharedGeometries, uniforms } from "./materials";
+import { coverTexture, plateMaterial, terrain, terrainMaterial, waterMaterial, woodSpots } from "./nature/land";
+import { FAR, leafyGeometry, spots, spruceGeometry, Tree, treeMaterial } from "./nature/trees";
 import { Style } from "./parts";
 
 const OX = W / 2, OZ = D / 2;
@@ -15,13 +16,15 @@ const OX = W / 2, OZ = D / 2;
 export function Ground({ layout, roads }: { layout: Layout; roads: Rect[] }) {
   const tier = useUI((s) => s.tier);
   const invalidateTexture = JSON.stringify(roads);
-  const texture = useMemo(() => {
-    const t = new THREE.CanvasTexture(paintGround(layout, tier === "low" ? 12 : tier === "medium" ? 18 : 24, JSON.parse(invalidateTexture)));
+  const ground = useMemo(() => {
+    const built = JSON.parse(invalidateTexture) as Rect[], cover = coverTexture(layout, built);
+    const t = new THREE.CanvasTexture(paintGround(layout, tier === "low" ? 12 : tier === "medium" ? 24 : 36, built));
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = tier === "low" ? 2 : 8;
-    return t;
+    const material = plateMaterial(t, cover);
+    return { material, dispose() { material.dispose(); t.dispose(); cover.dispose(); } };
   }, [layout, tier, invalidateTexture]);
-  useEffect(() => () => texture.dispose(), [texture]);
+  useEffect(() => () => ground.dispose(), [ground]);
   const [land, wall] = useMemo(() => {
     const pos: number[] = [], uv: number[] = [], wallPos: number[] = [];
     const quad = (x0: number, x1: number, a0: number, a1: number, b0: number, b1: number) => {
@@ -52,72 +55,42 @@ export function Ground({ layout, roads }: { layout: Layout; roads: Rect[] }) {
   useEffect(() => () => { land.dispose(); wall.dispose(); }, [land, wall]);
   return (
     <>
-      <mesh geometry={land} receiveShadow><meshStandardMaterial map={texture} roughness={0.95} /></mesh>
+      <mesh geometry={land} material={ground.material} receiveShadow />
       <mesh geometry={wall}><meshStandardMaterial color={0xa39c8d} roughness={1} side={THREE.DoubleSide} /></mesh>
     </>
   );
 }
 
-/** Low hills with woods around the city. The river continues through them. */
+/** Sand, steppe and hills around the city. The river continues through them. */
 export function Surroundings({ layout }: { layout: Layout }) {
-  const geometry = useMemo(() => {
-    const size = 420, n = 110;
-    const g = new THREE.PlaneGeometry(size, size, n, n).rotateX(-Math.PI / 2).toNonIndexed();
-    const position = g.getAttribute("position") as THREE.BufferAttribute;
-    const height = (x: number, z: number) => {
-      const out = Math.hypot(Math.max(0, Math.abs(x) - OX), Math.max(0, Math.abs(z) - OZ));
-      if (out < 0.5) return -2.5;
-      const { top, bottom } = layout.river(x + OX);
-      const mid = (top + bottom) / 2 - OZ;
-      const bank = Math.min(1, Math.max(0, (Math.abs(z - mid) - 5) / 26));
-      const wave = 0.5 + 0.3 * Math.sin(x * 0.045 + 1.3) * Math.cos(z * 0.05) + 0.2 * Math.sin(x * 0.11 + z * 0.07) + 0.16 * (hash01(Math.round(x * 3), Math.round(z * 3)) - 0.5);
-      return (Math.abs(z - mid) < 5 ? -2.2 : -0.12) + Math.min(1, out / 90) * bank * wave * 30;
-    };
-    const colors: number[] = [], c = new THREE.Color();
-    for (let i = 0; i < position.count; i++) position.setY(i, height(position.getX(i), position.getZ(i)));
-    for (let i = 0; i < position.count; i += 3) {
-      const y = (position.getY(i) + position.getY(i + 1) + position.getY(i + 2)) / 3;
-      c.setHSL(0.24 - 0.05 * hash01(i, 3), 0.2 + 0.08 * hash01(i, 1), 0.31 + 0.05 * hash01(i, 2) + Math.min(0.1, y * 0.004));
-      for (let k = 0; k < 3; k++) colors.push(c.r, c.g, c.b);
-    }
-    g.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-    g.computeVertexNormals();
-    return { g, height };
-  }, [layout]);
+  const land = useMemo(() => ({ geometry: terrain(layout), material: terrainMaterial() }), [layout]);
   const woods = useMemo(() => {
-    const spots: [number, number, number, number][] = [];
-    for (let i = 0; i < 2600; i++) {
-      const a = hash01(i, 71) * Math.PI * 2, r = 52 + hash01(i, 72) * 90;
-      const x = Math.cos(a) * r * 1.1, z = Math.sin(a) * r;
-      if (Math.abs(x) < OX + 1.5 && Math.abs(z) < OZ + 1.5) continue;
-      const y = geometry.height(x, z);
-      if (y < -0.2 || hash01(Math.round(x / 9), Math.round(z / 9), 73) < 0.42) continue;
-      spots.push([x, y - 0.1, z, 1.3 + hash01(i, 74) * 1.5]);
-    }
-    const mesh = new THREE.InstancedMesh(sharedGeometries().tree, treeMaterial(), spots.length);
-    const o = new THREE.Object3D(), c = new THREE.Color();
-    spots.forEach(([x, y, z, s], i) => {
-      o.position.set(x, y, z); o.scale.set(s, s * 1.2, s); o.rotation.y = i; o.updateMatrix();
-      mesh.setMatrixAt(i, o.matrix); mesh.setColorAt(i, c.setHSL(0.3, 0.2, 0.55 + 0.2 * hash01(i, 75)));
+    const list = woodSpots(layout), material = treeMaterial(), group = new THREE.Group(), o = new THREE.Object3D();
+    const shapes = [leafyGeometry(), spruceGeometry()];
+    shapes.forEach((geometry, spruce) => {
+      const mine = list.filter((t) => (t.kind === Tree.Spruce) === (spruce === 1)), mesh = new THREE.InstancedMesh(geometry, material, mine.length);
+      mine.forEach((t, i) => {
+        const [wide, high] = FAR[t.kind];
+        o.position.set(t.x, t.y, t.z); o.scale.set(t.s * wide, t.h * high, t.s * wide); o.rotation.y = t.turn; o.updateMatrix();
+        mesh.setMatrixAt(i, o.matrix); mesh.setColorAt(i, t.color);
+      });
+      group.add(mesh);
     });
-    return mesh;
-  }, [geometry]);
-  useEffect(() => () => { geometry.g.dispose(); (woods.material as THREE.Material).dispose(); woods.dispose(); }, [geometry, woods]);
+    return { list, group, dispose() { material.dispose(); for (const g of shapes) g.dispose(); for (const m of group.children) (m as THREE.InstancedMesh).dispose(); } };
+  }, [layout]);
+  useEffect(() => { spots.set("woods", woods.list); return () => { spots.delete("woods"); }; }, [woods]);
+  useEffect(() => () => { land.geometry.dispose(); land.material.dispose(); }, [land]);
+  useEffect(() => () => woods.dispose(), [woods]);
   return (
     <>
-      <mesh geometry={geometry.g}><meshStandardMaterial vertexColors flatShading roughness={1} /></mesh>
-      <primitive object={woods} />
+      <mesh geometry={land.geometry} material={land.material} />
+      <primitive object={woods.group} />
     </>
   );
 }
 
-export function River() {
-  const material = useMemo(() => {
-    const m = waterMaterial();
-    m.uniforms.uTime = uniforms.uTime; m.uniforms.uNight = uniforms.uNight; m.uniforms.uSky = uniforms.uSky;
-    m.uniforms.uSun.value = sun; m.uniforms.uSunColor.value = sunColor;
-    return m;
-  }, []);
+export function River({ layout }: { layout: Layout }) {
+  const material = useMemo(() => waterMaterial(layout, sun, sunColor), [layout]);
   useEffect(() => () => material.dispose(), [material]);
   return <mesh material={material} position={[0, -0.55, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[420, 60]} /></mesh>;
 }

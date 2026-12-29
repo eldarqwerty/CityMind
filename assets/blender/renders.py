@@ -3,7 +3,7 @@ Pictures of every street model by day and at night, a .blend file and a painted 
 
   python assets/blender/renders.py OUTPUT_FOLDER [car_sedan,bus]
 
-public/models/street.glb is written too, because street.py runs first.
+Without a list public/models/street.glb is written too, because street.py runs first. RENDER_SCALE=40 makes small fast pictures.
 """
 import math
 import os
@@ -16,13 +16,19 @@ OUT = os.path.abspath(sys.argv[1])
 ONLY = sys.argv[2].split(",") if len(sys.argv) > 2 else []
 sys.argv = sys.argv[:1]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+if ONLY:
+    os.environ["STREET_KEEP"] = "1"  # several runs at once must not write the same file
 import street  # noqa: E402
 
 os.makedirs(OUT, exist_ok=True)
 PAINT = {"car_sedan": (0.45, 0.03, 0.025), "car_hatch": (0.03, 0.12, 0.32), "car_suv": (0.75, 0.77, 0.8), "car_van": (0.07, 0.08, 0.09), "car_taxi": (0.9, 0.46, 0.02),
-         "bus": (0.015, 0.33, 0.26), "car_far": (0.45, 0.03, 0.025), "bus_far": (0.015, 0.33, 0.26)}
-CLOTHES = {"person_man": ((0.03, 0.045, 0.08), (0.1, 0.12, 0.16)), "person_woman": ((0.5, 0.05, 0.04), (0.03, 0.04, 0.07)), "person_child": (((0.7, 0.36, 0.05)), (0.05, 0.08, 0.18)),
-           "person_student": ((0.05, 0.2, 0.26), (0.2, 0.15, 0.09)), "person_far": ((0.05, 0.2, 0.26), (0.05, 0.06, 0.09))}
+         "car_sport": (0.55, 0.02, 0.015), "car_super": (0.75, 0.42, 0.01), "car_pickup": (0.03, 0.1, 0.09), "car_police": (0.8, 0.81, 0.83), "car_ambulance": (0.82, 0.82, 0.82), "truck_fire": (0.55, 0.015, 0.01),
+         "boat_motor": (0.02, 0.1, 0.3), "boat_ferry": (0.02, 0.2, 0.3), "truck_box": (0.03, 0.14, 0.3), "truck_far": (0.03, 0.14, 0.3), "bus": (0.015, 0.33, 0.26), "car_far": (0.45, 0.03, 0.025), "bus_far": (0.015, 0.33, 0.26)}
+OUTFITS = [((0.03, 0.045, 0.08), (0.1, 0.12, 0.16)), ((0.045, 0.055, 0.085), (0.035, 0.04, 0.06)), ((0.12, 0.2, 0.17), (0.05, 0.05, 0.06)), ((0.6, 0.57, 0.5), (0.18, 0.14, 0.09)), ((0.2, 0.15, 0.1), (0.05, 0.05, 0.06)),
+           ((0.5, 0.05, 0.04), (0.03, 0.04, 0.07)), ((0.25, 0.32, 0.42), (0.04, 0.05, 0.08)), ((0.05, 0.3, 0.34), (0.02, 0.02, 0.03)), ((0.42, 0.24, 0.16), (0.05, 0.05, 0.07)), ((0.7, 0.36, 0.05), (0.05, 0.08, 0.18)),
+           ((0.65, 0.3, 0.36), (0.1, 0.16, 0.36)), ((0.09, 0.05, 0.13), (0.06, 0.09, 0.17)), ((0.1, 0.13, 0.18), (0.05, 0.07, 0.12)), ((0.03, 0.04, 0.08), (0.03, 0.04, 0.08)), ((0.05, 0.2, 0.26), (0.05, 0.06, 0.09))]
+HAIRS = [(0.02, 0.012, 0.008), (0.06, 0.03, 0.015), (0.015, 0.01, 0.01), (0.12, 0.055, 0.02), (0.3, 0.3, 0.3), (0.13, 0.05, 0.02), (0.02, 0.012, 0.01), (0.42, 0.26, 0.1), (0.2, 0.06, 0.02), (0.2, 0.1, 0.04), (0.3, 0.17, 0.06), (0.025, 0.015, 0.01), (0.03, 0.02, 0.01), (0.02, 0.012, 0.01), (0.03, 0.02, 0.01)]
+PEOPLE = [o.name for o in street.models if o.name.startswith("person")]
 SKIN = (0.57, 0.24, 0.12)
 scene = bpy.context.scene
 
@@ -56,9 +62,12 @@ def paint(source):
         u, v = uv.data[i].uv[0], 1 - uv.data[i].uv[1]
         shine = (0, 0, 0)
         if name.startswith("person"):
-            part = round(u * 3)
+            part, who = round(u * 5), PEOPLE.index(name)
             if part:
-                c.color = (*(SKIN if part == 3 else CLOTHES[name][part - 1]), 1)
+                tint = {1: HAIRS[who], 2: OUTFITS[who][0], 3: OUTFITS[who][1], 5: SKIN}[part]
+                c.color = (*(a * b for a, b in zip(c.color, tint)), 1)
+        elif name.startswith("tree"):
+            pass
         else:
             if u > 0.5:
                 c.color = (*PAINT[name], 1)
@@ -68,6 +77,8 @@ def paint(source):
                 shine = tuple(c.color[:3])
             elif v > 0.25:
                 shine = (0.8, 0.01, 0.005)
+            elif v > 0.05:
+                shine = tuple(c.color[:3])
         glow.data[i].color = (*shine, 1)
     o.data.color_attributes.active_color_index = 0
     scene.collection.objects.link(o)
@@ -81,14 +92,14 @@ for o in street.models:
 # A row for whoever opens the files
 x = 0.0
 for o in copies:
-    half = 1.6 if o.name.startswith(("car", "bus")) else 0.6
+    half = 1.6 if o.name.startswith(("car", "bus", "truck", "boat")) else 0.6
     x += half
     o.location = (x, 0, 0)
     x += half + 0.4
 bpy.ops.object.select_all(action="DESELECT")
 for o in copies:
     o.select_set(True)
-bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, "citymind-street-painted.glb"), export_format="GLB", use_selection=True, export_yup=True, export_vertex_color="ACTIVE", export_materials="EXPORT", export_animations=False)
+ONLY or bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, "citymind-street-painted.glb"), export_format="GLB", use_selection=True, export_yup=True, export_vertex_color="ACTIVE", export_materials="EXPORT", export_animations=False)
 
 bpy.ops.mesh.primitive_plane_add(size=300)
 ground = bpy.context.object
@@ -111,7 +122,11 @@ camera.data.lens = 60
 scene.collection.objects.link(camera)
 scene.camera = camera
 scene.render.engine = "CYCLES"
-scene.cycles.samples = 24
+SCALE = int(os.environ.get("RENDER_SCALE", 100))
+scene.render.resolution_percentage = SCALE
+scene.cycles.samples = 16 if SCALE < 100 else 24
+scene.render.threads_mode = "FIXED"
+scene.render.threads = 1 if ONLY else 4
 scene.cycles.max_bounces = 4
 scene.view_settings.view_transform = "Standard"
 scene.render.resolution_x, scene.render.resolution_y = 960, 720
@@ -136,7 +151,7 @@ def shoot(o, night):
         c.hide_render = c is not o
     size, home = o.dimensions, o.location.copy()
     o.location = (0, 0, 0)
-    vehicle = o.name.startswith(("car", "bus"))
+    vehicle = o.name.startswith(("car", "bus", "truck", "boat"))
     middle = Vector((0, 0, size.z * (0.48 if vehicle else 0.5)))
     away = size.length * 1.75 if vehicle else size.z * 2.7
     camera.location = middle + Vector((0.72, -0.86, 0.42 if vehicle else 0.16)).normalized() * away
@@ -157,6 +172,23 @@ def shoot(o, night):
     o.location = home
 
 
+def face(o):
+    """Portrait of a person."""
+    for c in copies:
+        c.hide_render = c is not o
+    home = o.location.copy()
+    o.location = (0, 0, 0)
+    middle = Vector((0, 0, o.dimensions.z * 0.86))
+    camera.location = middle + Vector((0.42, -1, 0.08)).normalized() * o.dimensions.z * 0.95
+    camera.rotation_euler = (middle - camera.location).to_track_quat("-Z", "Y").to_euler()
+    for b in beams:
+        b.hide_render = True
+    light(False)
+    scene.render.filepath = os.path.join(OUT, f"{o.name.removesuffix('_painted')}-face.png")
+    bpy.ops.render.render(write_still=True)
+    o.location = home
+
+
 light(False)
 for c in copies:
     c.hide_render = False
@@ -165,10 +197,12 @@ for b in beams:
 camera.location = (14, -34, 14)
 camera.rotation_euler = (Vector((14, 0, 1)) - camera.location).to_track_quat("-Z", "Y").to_euler()
 bpy.context.preferences.filepaths.save_version = 0
-bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "citymind-street.blend"), compress=True)
+ONLY or bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "citymind-street.blend"), compress=True)
 for o in copies:
     # A second argument picks some of the models, so that several runs can share the work
     name = o.name.removesuffix("_painted")
     if not name.endswith("_far") and (not ONLY or name in ONLY):
         for night in (False, True):
             shoot(o, night)
+        if name.startswith("person"):
+            face(o)

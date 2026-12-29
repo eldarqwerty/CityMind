@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { D, W, type Layout } from "@/sim/layout";
 import { hash01 } from "@/sim/rng";
-import { facadeMaterial, sharedGeometries, treeMaterial } from "./materials";
+import { facadeMaterial, sharedGeometries } from "./materials";
+import { FAR, kindAt, leafColor, planted, spots, Tree, treeMaterial, type Spot } from "./nature/trees";
 import { partsFor, type Geo, type Part, type SceneBuilding } from "./parts";
 
 const NX = 5, NZ = 4;
@@ -56,8 +57,16 @@ export class CityMeshes {
         }
       for (const [id, list] of buckets) {
         const detail = id.endsWith("+");
-        (detail ? chunk.detail : chunk.main).add(this.instanced((detail ? id.slice(0, -1) : id) as Geo, list, detail));
+        const geo = (detail ? id.slice(0, -1) : id) as Geo;
+        if (geo !== "tree") (detail ? chunk.detail : chunk.main).add(this.instanced(geo, list, detail));
       }
+      // Trees that belong to buildings
+      const gardens = (buckets.get("tree+") ?? []).map(({ part, b }) => {
+        const turn = (b.rot * Math.PI) / 2, cos = Math.cos(turn), sin = Math.sin(turn);
+        return this.spot(b.x + b.w / 2 - W / 2 + part.x * cos + part.z * sin, part.y, b.z + b.d / 2 - D / 2 - part.x * sin + part.z * cos, part.sx, 0);
+      });
+      spots.set("gardens" + i, gardens);
+      for (const mesh of this.simple(gardens)) chunk.detail.add(mesh);
     });
     if (changed || !this.trees.length) this.plant(cleared);
     return changed;
@@ -69,7 +78,7 @@ export class CityMeshes {
     geometry.index = source.index;
     for (const [name, attribute] of Object.entries(source.attributes)) geometry.setAttribute(name, attribute);
     const fx = new Float32Array(list.length * 4);
-    const mesh = new THREE.InstancedMesh(geometry, geo === "tree" ? this.leaves : this.material, list.length);
+    const mesh = new THREE.InstancedMesh(geometry, this.material, list.length);
     list.forEach(({ part, b }, i) => {
       const turn = (b.rot * Math.PI) / 2;
       const cos = Math.cos(turn), sin = Math.sin(turn);
@@ -89,43 +98,58 @@ export class CityMeshes {
     return mesh;
   }
 
+  private spot(x: number, y: number, z: number, scale: number, order: number): Spot {
+    const kind = kindAt(x, z), r = hash01(Math.round(x * 100), Math.round(z * 100), 5);
+    return { x, y, z, s: scale, h: scale * (0.92 + 0.2 * r), turn: x * 9, kind, color: leafColor(kind, r), order };
+  }
+  /** Simple shapes for the distance and for shadows. Conifers need their own mesh. */
+  private simple(list: Spot[]) {
+    return ([["tree", false], ["spruce", true]] as const).flatMap(([geo, spruce]) => {
+      const mine = list.filter((t) => (t.kind === Tree.Spruce) === spruce);
+      if (!mine.length) return [];
+      const mesh = new THREE.InstancedMesh(sharedGeometries()[geo], this.leaves, mine.length);
+      mine.forEach((t, i) => {
+        const [wide, high] = FAR[t.kind];
+        mesh.setMatrixAt(i, m.compose(p.set(t.x, t.y, t.z), q.setFromEuler(e.set(0, t.turn, 0)), s.set(t.s * wide, t.h * high, t.s * wide)));
+        mesh.setColorAt(i, t.color);
+      });
+      mesh.computeBoundingSphere();
+      return [mesh];
+    });
+  }
   private plant(cleared: (x: number, z: number) => boolean) {
     for (const t of this.trees) { this.group.remove(t); t.dispose(); }
-    const lists: Layout["trees"][] = this.chunks.map(() => []);
-    for (const t of this.layout.trees) if (!cleared(Math.floor(t.x), Math.floor(t.z))) lists[chunkOf(t.x, t.z)].push(t);
-    this.trees = lists.filter((l) => l.length).map((list) => {
-      const mesh = new THREE.InstancedMesh(sharedGeometries().tree, this.leaves, list.length);
-      list.forEach((t, i) => {
-        q.setFromEuler(e.set(0, t.x * 9, 0));
-        mesh.setMatrixAt(i, m.compose(p.set(t.x - W / 2, 0, t.z - D / 2), q, s.setScalar(t.s * 1.15)));
-        mesh.setColorAt(i, c.setHSL(0.27 + 0.05 * hash01(i, 5), 0.25, 0.68 + 0.2 * hash01(i, 6)));
-      });
-      mesh.castShadow = true;
-      mesh.computeBoundingSphere();
-      this.group.add(mesh);
-      return mesh;
+    const lists: Spot[][] = this.chunks.map(() => []);
+    for (const t of this.layout.trees) if (!cleared(Math.floor(t.x), Math.floor(t.z))) lists[chunkOf(t.x, t.z)].push(this.spot(t.x - W / 2, 0, t.z - D / 2, t.s * 1.15, 0));
+    this.trees = lists.flatMap((list, i) => {
+      // Their order inside a mesh decides which trees a lower quality level leaves out
+      for (const spruce of [true, false]) { const mine = list.filter((t) => (t.kind === Tree.Spruce) === spruce); mine.forEach((t, k) => { t.order = (k + 0.5) / mine.length; }); }
+      spots.set("planted" + i, list);
+      return this.simple(list);
     });
+    for (const mesh of this.trees) { mesh.castShadow = true; this.group.add(mesh); }
   }
 
   /** Level of detail: small roof and street details only near the camera, trees thinned out far away. */
   lod(camera: THREE.Vector3, tier: "low" | "medium" | "high") {
     const reach = tier === "low" ? 0 : tier === "medium" ? 38 : 72;
     for (const chunk of this.chunks) chunk.detail.visible = chunk.centre.distanceTo(camera) < reach;
-    for (const t of this.trees) t.count = Math.floor(t.instanceMatrix.count * (tier === "low" ? 0.45 : tier === "medium" ? 0.75 : 1));
+    planted.share = tier === "low" ? 0.45 : tier === "medium" ? 0.75 : 1;
+    for (const t of this.trees) t.count = Math.round(t.instanceMatrix.count * planted.share);
   }
 
   private empty(group: THREE.Group) {
     for (const child of [...group.children] as THREE.InstancedMesh[]) {
       group.remove(child);
       // Attributes shared with other meshes stay in memory, only this instance data is released
-      child.geometry.deleteAttribute("aFx");
-      child.geometry.dispose();
+      if (child.material === this.material) { child.geometry.deleteAttribute("aFx"); child.geometry.dispose(); }
       child.dispose();
     }
   }
   dispose() {
     for (const chunk of this.chunks) { this.empty(chunk.main); this.empty(chunk.detail); }
     for (const t of this.trees) t.dispose();
+    this.chunks.forEach((_, i) => { spots.delete("gardens" + i); spots.delete("planted" + i); });
     this.material.dispose();
     this.leaves.dispose();
   }

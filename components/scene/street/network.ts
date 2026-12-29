@@ -48,6 +48,8 @@ export interface Car {
   s: number; v: number; size: number; cruise: number; waited: number; brake: boolean;
   turn: { x: number; z: number; cx: number; cz: number; ex: number; ez: number; length: number; from: number } | null;
   route: number[] | null; step: number;
+  /** number of the model, -1 for a bus */
+  kind: number;
 }
 
 export class TrafficModel {
@@ -60,7 +62,7 @@ export class TrafficModel {
   /** cars that are on each crossing now */
   private inside: Car[][];
 
-  constructor(readonly net: Network, cars: { size: number }[], buses: { size: number; route: number[]; at: number }[]) {
+  constructor(readonly net: Network, cars: { size: number; kind?: number }[], buses: { size: number; route: number[]; at: number }[]) {
     this.queues = net.links.map(() => []);
     this.inside = net.crossings.map(() => []);
     this.busy = new Uint8Array(net.crossings.length * 4);
@@ -74,12 +76,12 @@ export class TrafficModel {
       const [link, lane, s] = places.splice(i, 1)[0];
       // A bus is long and takes the neighbouring places too
       for (let j = places.length - 1; j >= 0; j--) if (places[j][0] === link && places[j][1] === lane && Math.abs(places[j][2] - s) < 1.6) places.splice(j, 1);
-      this.push(link, lane, s, b.size, 1.25, b.route, b.at % b.route.length);
+      this.push(link, lane, s, b.size, 1.25, b.route, b.at % b.route.length, -1);
     }
-    for (const c of cars) { const p = places.pop(); if (!p) break; this.push(p[0], p[1], p[2], c.size, 1.35 + this.random.next() * 0.9, null, 0); }
+    for (const c of cars) { const p = places.pop(); if (!p) break; this.push(p[0], p[1], p[2], c.size, 1.35 + this.random.next() * 0.9, null, 0, c.kind ?? 0); }
   }
-  private push(link: number, lane: number, s: number, size: number, cruise: number, route: number[] | null, step: number) {
-    const car: Car = { link, lane, next: 0, nextLane: 0, s, v: 0, size, cruise, waited: 0, brake: false, turn: null, route, step };
+  private push(link: number, lane: number, s: number, size: number, cruise: number, route: number[] | null, step: number, kind: number) {
+    const car: Car = { link, lane, next: 0, nextLane: 0, s, v: 0, size, cruise, waited: 0, brake: false, turn: null, route, step, kind };
     this.plan(car);
     this.cars.push(car);
   }

@@ -9,7 +9,7 @@ export interface SceneBuilding {
   progress: number;
   disabled: boolean;
 }
-export type Geo = "box" | "prism" | "cyl" | "cool" | "dome" | "tree";
+export type Geo = "box" | "prism" | "cyl" | "cool" | "dome" | "tree" | "spruce";
 /** Facade patterns drawn by the shader. */
 export const enum Style { Plain, Residential, Glass, Bands, Industrial, Scaffold }
 export interface Part {
@@ -155,7 +155,6 @@ export function partsFor(b: SceneBuilding): Part[] {
     case "mall": {
       box(0, 0, -0.45, 3.6, h, 2.6, 0xd8d3ca, Style.Bands); box(0, 0, 0.95, 1.3, h * 1.25, 0.5, 0x8fc0d8, Style.Glass);
       add("cyl", 0, h, -0.45, 1.5, 0.28, 1.5, 0x9fd0e2); vents(-1.2, h, -0.5, 0.9, 1.8, 3); vents(1.2, h, -0.5, 0.9, 1.8, 3);
-      for (let i = 0; i < 7; i++) if (r(i) > 0.25) box(-1.6 + i * 0.5, 0.02, 1.62, 0.17, 0.12, 0.32, pick([0xffffff, 0x35424f, 0xb0463c, 0x3e6ea3], i), 0, true);
       break;
     }
     case "school": {
@@ -189,12 +188,12 @@ export function partsFor(b: SceneBuilding): Part[] {
     }
     case "police": {
       box(0, 0, -0.1, 1.6, h, 1.3, 0xd5dbe2, Style.Bands); box(0, h * 0.42, -0.1, 1.64, 0.14, 1.34, 0x2f62c9); box(0, h, -0.1, 1.64, 0.06, 1.34, DARK);
-      add("cyl", 0.5, h, -0.4, 0.05, 1, 0.05, 0xc7ced5); box(-0.45, 0.02, 0.8, 0.2, 0.14, 0.36, WHITE, 0, true); box(0.1, 0.02, 0.8, 0.2, 0.14, 0.36, 0x2f62c9, 0, true);
+      add("cyl", 0.5, h, -0.4, 0.05, 1, 0.05, 0xc7ced5);
       break;
     }
     case "fire": {
       box(-0.2, 0, 0, 1.3, h * 0.8, 1.4, 0xc9553f, Style.Plain); for (let i = 0; i < 2; i++) box(-0.52 + i * 0.6, 0, 0.71, 0.45, 0.45, 0.04, WHITE, 0, true);
-      box(0.68, 0, -0.35, 0.42, h * 1.9, 0.42, 0xb2482f); box(-0.2, h * 0.8, 0, 1.36, 0.06, 1.46, DARK); box(-0.52, 0.02, 0.88, 0.24, 0.2, 0.2, 0xd8392b, 0, true);
+      box(0.68, 0, -0.35, 0.42, h * 1.9, 0.42, 0xb2482f); box(-0.2, h * 0.8, 0, 1.36, 0.06, 1.46, DARK);
       break;
     }
     case "transit": {

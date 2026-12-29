@@ -119,7 +119,7 @@ export default function CityCanvas({ mode, onReady, onLost, ...p }: CityViewProp
       <Atmosphere far={mode === "landing" ? 210 : 300} />
       <Ground layout={p.layout} roads={p.roads} />
       <Surroundings layout={p.layout} />
-      <River />
+      <River layout={p.layout} />
       <Bridges layout={p.layout} />
       <Buildings layout={p.layout} buildings={p.buildings} roads={p.roads} />
       <Street layout={p.layout} congestion={p.congestion} crowd={p.crowd} built={built} />

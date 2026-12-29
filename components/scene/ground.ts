@@ -1,5 +1,4 @@
 import { at, Cell, D, W, type Layout, type Rect } from "@/sim/layout";
-import { hash01 } from "@/sim/rng";
 
 /** Paints streets, pavements, parks and squares from the cell grid. Used as the 3D ground texture and as the 2D map. */
 export function paintGround(layout: Layout, px: number, builtRoads: Rect[] = []): HTMLCanvasElement {
@@ -7,7 +6,7 @@ export function paintGround(layout: Layout, px: number, builtRoads: Rect[] = [])
   canvas.width = W * px;
   canvas.height = D * px;
   const g = canvas.getContext("2d")!;
-  const { cells, seed } = layout;
+  const { cells } = layout;
   const base: Record<number, string> = {
     [Cell.Land]: "#8c977c", [Cell.Road]: "#454c55", [Cell.Water]: "#c9c1ae", [Cell.Park]: "#6b9a58", [Cell.Plaza]: "#cbc3b4",
     [Cell.Promenade]: "#d2c8b2", [Cell.Yard]: "#87a06f", [Cell.Bridge]: "#c9c1ae", [Cell.Parking]: "#6f767d",
@@ -17,11 +16,7 @@ export function paintGround(layout: Layout, px: number, builtRoads: Rect[] = [])
       g.fillStyle = base[cells[at(x, z)]];
       g.fillRect(x * px, z * px, px, px);
       const c = cells[at(x, z)];
-      const k = hash01(seed, x, z, 9);
-      if (c === Cell.Land || c === Cell.Park || c === Cell.Yard) {
-        g.fillStyle = k > 0.5 ? "rgba(255,255,220,.05)" : "rgba(20,50,20,.07)";
-        g.fillRect(x * px, z * px, px, px);
-      } else if (c === Cell.Plaza || c === Cell.Promenade) {
+      if (c === Cell.Plaza || c === Cell.Promenade) {
         g.strokeStyle = "rgba(90,80,60,.16)";
         g.lineWidth = 1;
         g.strokeRect(x * px + 0.5, z * px + 0.5, px / 2, px / 2);
@@ -42,32 +37,28 @@ export function paintGround(layout: Layout, px: number, builtRoads: Rect[] = [])
         g.moveTo(x * px, y(x)); g.lineTo((x + 1.05) * px, y(x + 1.05)); g.stroke();
       }
 
-  const line = Math.max(1, px * 0.055);
+  // Edges lie exactly between two texels, so the shader of the ground can show them sharp at any distance
+  const rect = (x: number, z: number, w: number, d: number) => {
+    const x0 = Math.round(x * px), z0 = Math.round(z * px);
+    g.fillRect(x0, z0, Math.max(1, Math.round((x + w) * px) - x0), Math.max(1, Math.round((z + d) * px) - z0));
+  };
   const street = (x: number, z: number, w: number, d: number, wide: boolean, along: "x" | "z") => {
-    const curb = 0.13;
-    g.fillStyle = "#b9b6ad";
-    g.fillRect(x * px, z * px, w * px, d * px);
-    g.fillStyle = "#414851";
-    if (along === "x") g.fillRect(x * px, (z + curb) * px, w * px, (d - 2 * curb) * px);
-    else g.fillRect((x + curb) * px, z * px, (w - 2 * curb) * px, d * px);
-    g.strokeStyle = wide ? "rgba(246,208,110,.85)" : "rgba(240,240,235,.6)";
-    g.lineWidth = line;
-    g.setLineDash(wide ? [] : [px * 0.35, px * 0.3]);
-    g.beginPath();
-    if (along === "x") { g.moveTo(x * px, (z + d / 2) * px); g.lineTo((x + w) * px, (z + d / 2) * px); }
-    else { g.moveTo((x + w / 2) * px, z * px); g.lineTo((x + w / 2) * px, (z + d) * px); }
-    g.stroke();
-    if (wide) {
-      g.strokeStyle = "rgba(240,240,235,.55)";
-      g.setLineDash([px * 0.35, px * 0.35]);
-      for (const o of [0.27, 0.73]) {
-        g.beginPath();
-        if (along === "x") { g.moveTo(x * px, (z + d * o) * px); g.lineTo((x + w) * px, (z + d * o) * px); }
-        else { g.moveTo((x + w * o) * px, z * px); g.lineTo((x + w * o) * px, (z + d) * px); }
-        g.stroke();
+    const curb = 0.13, length = along === "x" ? w : d, across = along === "x" ? d : w;
+    /** Line along the street at a share of its width, dashed or solid. */
+    const line = (at: number, dash: number, gap: number) => {
+      const step = dash ? dash + gap : length;
+      for (let s = 0; s < length - 0.01; s += step) {
+        const l = Math.min(dash || length, length - s), side = across * at - 0.0275;
+        if (along === "x") rect(x + s, z + side, l, 0.055); else rect(x + side, z + s, 0.055, l);
       }
-    }
-    g.setLineDash([]);
+    };
+    g.fillStyle = "#b9b6ad";
+    rect(x, z, w, d);
+    g.fillStyle = "#414851";
+    if (along === "x") rect(x, z + curb, w, d - 2 * curb); else rect(x + curb, z, w - 2 * curb, d);
+    g.fillStyle = wide ? "rgba(246,208,110,.85)" : "rgba(240,240,235,.6)";
+    line(0.5, wide ? 0 : 0.35, 0.3);
+    if (wide) { g.fillStyle = "rgba(240,240,235,.55)"; line(0.27, 0.35, 0.35); line(0.73, 0.35, 0.35); }
   };
   const clipLand = (x: number, z: number) => cells[at(x, z)] === Cell.Road;
   for (const l of layout.roads) {
@@ -89,20 +80,20 @@ export function paintGround(layout: Layout, px: number, builtRoads: Rect[] = [])
     for (const h of zs) {
       if (h.pos < v.from || h.pos >= v.to) continue;
       g.fillStyle = "#414851";
-      g.fillRect((v.pos + 0.13) * px, h.pos * px, (v.width - 0.26) * px, h.width * px);
-      g.fillRect(v.pos * px, (h.pos + 0.13) * px, v.width * px, (h.width - 0.26) * px);
+      rect((v.pos + 0.13), h.pos, (v.width - 0.26), h.width);
+      rect(v.pos, (h.pos + 0.13), v.width, (h.width - 0.26));
       g.fillStyle = "rgba(240,240,235,.7)";
       const n = v.width * 5;
       for (let i = 1; i < n; i++) {
         const o = v.pos + 0.1 + ((v.width - 0.2) * i) / n;
-        g.fillRect(o * px, (h.pos + 0.02) * px, px * 0.07, px * 0.1);
-        g.fillRect(o * px, (h.pos + h.width - 0.12) * px, px * 0.07, px * 0.1);
+        rect(o, (h.pos + 0.02), 0.07, 0.1);
+        rect(o, (h.pos + h.width - 0.12), 0.07, 0.1);
       }
       const m = h.width * 5;
       for (let i = 1; i < m; i++) {
         const o = h.pos + 0.1 + ((h.width - 0.2) * i) / m;
-        g.fillRect((v.pos + 0.02) * px, o * px, px * 0.1, px * 0.07);
-        g.fillRect((v.pos + v.width - 0.12) * px, o * px, px * 0.1, px * 0.07);
+        rect((v.pos + 0.02), o, 0.1, 0.07);
+        rect((v.pos + v.width - 0.12), o, 0.1, 0.07);
       }
     }
   for (const q of builtRoads) street(q.x, q.z, q.w, q.d, false, q.w >= q.d ? "x" : "z");

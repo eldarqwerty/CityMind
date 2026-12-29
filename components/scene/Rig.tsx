@@ -13,6 +13,10 @@ const HOME: Pose = { x: 1, z: -5, distance: 82, azimuth: -0.62, polar: 1.02 };
 const LANDING: Pose = { x: 10, z: -4, distance: 47, azimuth: -0.95, polar: 1.24 };
 const ISO: Pose = { x: 0, z: 0, distance: 88, azimuth: -Math.PI / 4, polar: 0.9553 };
 const TOP: Pose = { x: 0, z: 0, distance: 98, azimuth: 0, polar: 0.02 };
+/** Near enough to look a passer-by in the face. */
+const CLOSEST = 0.55;
+/** Close up the camera looks at people and cars, not at the asphalt under them. */
+const lift = (distance: number) => 0.1 * (1 - THREE.MathUtils.smoothstep(distance, 1, 5));
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 export function Rig({ mode }: { mode: SceneMode }) {
@@ -28,7 +32,7 @@ export function Rig({ mode }: { mode: SceneMode }) {
     return { x: target.x, z: target.z, distance: s.radius, azimuth: s.theta, polar: s.phi };
   };
   const place = (p: Pose) => {
-    controls.current!.target.set(p.x, 0, p.z);
+    controls.current!.target.set(p.x, lift(p.distance), p.z);
     camera.position.setFromSphericalCoords(p.distance, Math.max(0.01, p.polar), p.azimuth).add(controls.current!.target);
     controls.current!.update();
   };
@@ -60,7 +64,7 @@ export function Rig({ mode }: { mode: SceneMode }) {
     else if (command.type === "home") fly({ ...LANDING, distance: LANDING.distance * (narrow ? 1.35 : 1) }, 1.4);
     else if (command.type === "top") fly({ ...TOP, distance: TOP.distance * (narrow ? 1.5 : 1) });
     else if (command.type === "iso") fly(ISO);
-    else if (command.type === "zoom") fly({ distance: THREE.MathUtils.clamp(pose().distance * command.by, 7, 150) }, 0.35);
+    else if (command.type === "zoom") fly({ distance: THREE.MathUtils.clamp(pose().distance * command.by, CLOSEST, 150) }, 0.35);
     else if (command.type === "rotate") fly({ azimuth: pose().azimuth + command.by }, 0.45);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [command]);
@@ -85,6 +89,9 @@ export function Rig({ mode }: { mode: SceneMode }) {
   useFrame((_, raw) => {
     const dt = Math.min(raw, 0.05), c = controls.current;
     if (!c) return;
+    // Close to the ground the camera must not cut into people and cars, far away a larger value keeps the depth exact
+    const near = THREE.MathUtils.clamp(camera.position.distanceTo(c.target) * 0.06, 0.06, 0.5);
+    if (Math.abs(camera.near - near) > near * 0.1) { camera.near = near; camera.updateProjectionMatrix(); }
     const f = flight.current;
     if (f) {
       f.t = Math.min(1, f.t + raw / f.seconds);
@@ -104,7 +111,7 @@ export function Rig({ mode }: { mode: SceneMode }) {
     const y = Number(k.has("KeyW") || k.has("ArrowUp")) - Number(k.has("KeyS") || k.has("ArrowDown"));
     const turn = Number(k.has("KeyE")) - Number(k.has("KeyQ"));
     if (x || y) {
-      const p = pose(), speed = dt * (6 + p.distance * 0.75);
+      const p = pose(), speed = dt * (Math.min(6, p.distance) + p.distance * 0.75);
       const dx = (Math.cos(p.azimuth) * x - Math.sin(p.azimuth) * y) * speed, dz = (-Math.sin(p.azimuth) * x - Math.cos(p.azimuth) * y) * speed;
       c.target.x += dx; c.target.z += dz; camera.position.x += dx; camera.position.z += dz;
     }
@@ -112,12 +119,13 @@ export function Rig({ mode }: { mode: SceneMode }) {
     // The camera never leaves the city
     const cx = THREE.MathUtils.clamp(c.target.x, -W / 2, W / 2) - c.target.x, cz = THREE.MathUtils.clamp(c.target.z, -D / 2, D / 2) - c.target.z;
     if (cx || cz) { c.target.x += cx; c.target.z += cz; camera.position.x += cx; camera.position.z += cz; }
-    if (c.target.y) { camera.position.y -= c.target.y; c.target.y = 0; }
+    const rise = lift(camera.position.distanceTo(c.target)) - c.target.y;
+    if (rise) { camera.position.y += rise; c.target.y += rise; }
   });
 
   return (
     <OrbitControls
-      ref={controls} enabled={mode === "city"} enableDamping dampingFactor={0.12} zoomToCursor minDistance={6} maxDistance={150} maxPolarAngle={1.47} screenSpacePanning={false}
+      ref={controls} enabled={mode === "city"} enableDamping dampingFactor={0.12} zoomToCursor zoomSpeed={1.8} minDistance={CLOSEST} maxDistance={150} maxPolarAngle={1.47} screenSpacePanning={false}
       mouseButtons={{ LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }} touches={{ ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }}
     />
   );

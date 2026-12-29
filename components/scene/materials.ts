@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { leafyGeometry, spruceGeometry } from "./nature/trees";
 import type { Geo } from "./parts";
 
 /** One set of shared uniforms drives every material, so a change of light or heat layer costs nothing. */
@@ -21,28 +22,8 @@ export function sharedGeometries() {
   const cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 14).translate(0, 0.5, 0);
   const cool = new THREE.LatheGeometry([[0.5, 0], [0.4, 0.35], [0.33, 0.68], [0.36, 1], [0.32, 1], [0.29, 0.7]].map(([x, y]) => new THREE.Vector2(x, y)), 18);
   const dome = new THREE.SphereGeometry(0.5, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2);
-  geometries = { box, prism, cyl, cool, dome, tree: treeGeometry() };
+  geometries = { box, prism, cyl, cool, dome, tree: leafyGeometry(), spruce: spruceGeometry() };
   return geometries;
-}
-
-function treeGeometry() {
-  const parts: [THREE.BufferGeometry, THREE.Color][] = [
-    [new THREE.CylinderGeometry(0.035, 0.05, 0.3, 5).translate(0, 0.15, 0).toNonIndexed(), new THREE.Color(0x6b4f3a)],
-    [new THREE.IcosahedronGeometry(0.24, 0).scale(1, 1.15, 1).translate(0, 0.45, 0), new THREE.Color(0x4f8a4a)],
-    [new THREE.IcosahedronGeometry(0.17, 0).translate(0.09, 0.66, 0.05), new THREE.Color(0x63a058)],
-  ];
-  const position: number[] = [], normal: number[] = [], color: number[] = [];
-  for (const [g, c] of parts) {
-    position.push(...(g.getAttribute("position").array as Float32Array));
-    normal.push(...(g.getAttribute("normal").array as Float32Array));
-    for (let i = 0; i < g.getAttribute("position").count; i++) color.push(c.r, c.g, c.b);
-    g.dispose();
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
-  out.setAttribute("normal", new THREE.Float32BufferAttribute(normal, 3));
-  out.setAttribute("color", new THREE.Float32BufferAttribute(color, 3));
-  return out;
 }
 
 // Values that choose a lit window are flat: interpolation errors would turn them into noise
@@ -115,47 +96,4 @@ vLocal = (position + vec3(0.5, 0.0, 0.5)) * vec3(length(instanceMatrix[0].xyz), 
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += gGlow;");
   };
   return material;
-}
-
-export function treeMaterial() {
-  const material = new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true, flatShading: true });
-  return material;
-}
-
-/** River: moving ripples, sky reflection and city glow at night. */
-export function waterMaterial() {
-  return new THREE.ShaderMaterial({
-    fog: true,
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uDeep: { value: new THREE.Color(0x123a52) }, uSun: { value: new THREE.Vector3(0.5, 0.6, 0.3) }, uSunColor: { value: new THREE.Color(0xffffff) } }]),
-    vertexShader: /* glsl */ `
-      #include <fog_pars_vertex>
-      varying vec3 vW;
-      void main() {
-        vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
-        vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
-        #include <fog_vertex>
-      }`,
-    fragmentShader: /* glsl */ `
-      #include <common>
-      #include <fog_pars_fragment>
-      uniform vec3 uDeep, uSky, uSun, uSunColor; uniform float uTime, uNight; varying vec3 vW;
-      float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y); }
-      float n(vec2 p) { return vn(p * vec2(1.1, 2.1) + vec2(uTime * 0.35, 0.0)) + 0.5 * vn(p * vec2(2.7, 4.3) - vec2(uTime * 0.5, uTime * 0.2)); }
-      void main() {
-        vec2 p = vW.xz; float e = 0.08;
-        float d = distance(cameraPosition, vW);
-        float k = 0.16 * exp(-d * 0.022);
-        vec3 nrm = normalize(vec3((n(p) - n(p + vec2(e, 0.0))) * k / e, 1.0, (n(p) - n(p + vec2(0.0, e))) * k / e));
-        vec3 v = normalize(cameraPosition - vW);
-        float fres = 0.12 + 0.75 * pow(1.0 - max(dot(nrm, v), 0.0), 3.0);
-        float spec = pow(max(dot(reflect(-normalize(uSun), nrm), v), 0.0), 140.0);
-        float broad = vn(p * vec2(0.09, 0.22) + uTime * 0.02);
-        vec3 col = mix(uDeep * (1.0 - 0.55 * uNight) * (0.85 + 0.3 * broad), uSky, fres * 0.85) + uSunColor * spec * 0.9;
-        gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-        #include <fog_fragment>
-      }`,
-  });
 }

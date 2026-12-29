@@ -6,68 +6,44 @@ import { at, Cell, D, W, type Layout } from "@/sim/layout";
 import { hash01 } from "@/sim/rng";
 import { useUI } from "@/lib/ui";
 import { uniforms } from "../materials";
-import { beaconMaterial, groundMaterial, METRE, personMaterial, poleMaterial, streetModels, streetTime, vehicleMaterial, type StreetModels } from "./models";
+import { Batch } from "./batch";
+import { boatAt, BOATS, wakes, wildSpots } from "../nature/land";
+import { nearTrees, planted, rockGeometry, spots, TREES, Tree } from "../nature/trees";
+import type { SceneBuilding } from "../parts";
+import { beaconMaterial, groundMaterial, leafMaterial, METRE, personMaterial, poleMaterial, streetModels, streetTime, vehicleMaterial, type StreetModels } from "./models";
 import { buildNetwork, CYCLE, routeLinks, TrafficModel, type Network } from "./network";
 import { WalkerModel, type Focus } from "./walkers";
 
 const PAINT = [0xf1f3f5, 0xdfe3e6, 0x20252b, 0x15181c, 0x8d969e, 0x6b747c, 0xa8322b, 0x2d5c94, 0x1f3d63, 0x3f5a48, 0xb98b52].map((c) => new THREE.Color(c));
-const TAXI = new THREE.Color(0xf5b51e), BUS = new THREE.Color(0x1f9d8b);
-const SHIRTS = [0xe8e4da, 0x2f3b4c, 0xb8433a, 0x3c7a8c, 0xd9a441, 0x6b4f7d, 0x4d7a4f, 0x9fb4c7, 0xc97b5a, 0x22262b].map((c) => new THREE.Color(c));
-const PANTS = [0x2b3442, 0x1d2126, 0x59616b, 0x7a6a55, 0x3b4a63, 0x8b8f94].map((c) => new THREE.Color(c));
-const CARS = ["car_sedan", "car_hatch", "car_suv", "car_van", "car_taxi"] as const;
+const LOUD = [0xd8231f, 0xf2b705, 0x1455d9, 0xf06a12, 0x0f1114, 0xf4f5f7, 0x2f9e44].map((c) => new THREE.Color(c));
+const own = (c: number) => [new THREE.Color(c)];
+const BUS = new THREE.Color(0x1f9d8b), HULLS = [0x1f4e79, 0xf4f6f8, 0x1a7f8c, 0xa8322b].map((c) => new THREE.Color(c));
+/** share: part of the traffic. crew: blue lights, on duty for a third of the time. */
+interface Vehicle { model: string; length: number; share: number; paint: THREE.Color[]; crew?: boolean; big?: boolean }
+const CARS: Vehicle[] = [
+  { model: "car_sedan", length: 4.54, share: 0.22, paint: PAINT }, { model: "car_hatch", length: 3.9, share: 0.19, paint: PAINT }, { model: "car_suv", length: 4.62, share: 0.19, paint: PAINT },
+  { model: "car_van", length: 5.2, share: 0.07, paint: PAINT }, { model: "car_taxi", length: 4.54, share: 0.07, paint: own(0xf5b51e) }, { model: "car_pickup", length: 5.2, share: 0.07, paint: PAINT },
+  { model: "car_sport", length: 4.4, share: 0.045, paint: LOUD }, { model: "car_super", length: 4.45, share: 0.03, paint: LOUD }, { model: "truck_box", length: 7.2, share: 0.045, paint: PAINT, big: true },
+  { model: "car_police", length: 4.54, share: 0.035, paint: own(0xf4f6f8), crew: true }, { model: "car_ambulance", length: 5.2, share: 0.02, paint: own(0xf7f8f9), crew: true }, { model: "truck_fire", length: 8.3, share: 0.015, paint: own(0xc4201a), crew: true, big: true },
+];
+const POLICE = 9, AMBULANCE = 10, FIRE = 11, BUS_LENGTH = 11.66;
 /** half of the distance between the lamps in metres */
 const LAMPS = 0.62;
-const LENGTH: Record<string, number> = { car_sedan: 4.54, car_hatch: 3.9, car_suv: 4.62, car_van: 5.2, car_taxi: 4.54, bus: 11.66 };
-const PEOPLE = ["person_man", "person_woman", "person_child", "person_student"] as const;
-const TALL = [1.8 / 1.76, 1.68 / 1.76, 1.25 / 1.76, 1.74 / 1.76];
+const SHIRTS = [0xe8e4da, 0x2f3b4c, 0xb8433a, 0x3c7a8c, 0xd9a441, 0x6b4f7d, 0x4d7a4f, 0x9fb4c7, 0xc97b5a, 0x22262b, 0xd98ca0, 0x2c8f86, 0xf0f0ee, 0x7c2d3b].map((c) => new THREE.Color(c));
+const SUITS = [0x232a38, 0x1a1c20, 0x4a4f5a, 0x5b4a3a, 0x33415c].map((c) => new THREE.Color(c));
+const PANTS = [0x2b3442, 0x1d2126, 0x59616b, 0x7a6a55, 0x3b4a63, 0x8b8f94, 0x4d2f2f].map((c) => new THREE.Color(c));
+/** Models of assets/blender/people.py: name, height in metres, share. */
+const PEOPLE: [string, number, number, THREE.Color[]?][] = [
+  ["man", 1.8, 0.12], ["suit", 1.82, 0.08, SUITS], ["hoodie", 1.78, 0.08], ["cap", 1.76, 0.07], ["elder", 1.72, 0.06, SUITS], ["woman", 1.68, 0.11], ["bun", 1.7, 0.08], ["pony", 1.67, 0.09], ["bob", 1.69, 0.08],
+  ["child", 1.25, 0.06], ["girl", 1.2, 0.05], ["student", 1.74, 0.08], ["worker", 1.79, 0.025], ["officer", 1.82, 0.015],
+];
+const pick = (r: number, shares: number[]) => { let k = 0; for (let sum = shares[0]; k < shares.length - 1 && r >= sum; sum += shares[++k]); return k; };
 const MAX = 420, MOVING = MAX + 40;
 const TIER = {
-  low: { cars: 0.25, people: 90, near: 9, walk: 26, poles: 0, parked: 0.4 },
-  medium: { cars: 0.6, people: 320, near: 22, walk: 44, poles: 34, parked: 0.75 },
-  high: { cars: 1, people: 640, near: 34, walk: 60, poles: 52, parked: 1 },
+  low: { cars: 0.25, people: 90, near: 9, faces: 4, walk: 26, poles: 0, parked: 0.4, trees: 0 },
+  medium: { cars: 0.6, people: 320, near: 22, faces: 7, walk: 44, poles: 34, parked: 0.75, trees: 15 },
+  high: { cars: 1, people: 640, near: 34, faces: 12, walk: 60, poles: 52, parked: 1, trees: 26 },
 };
-
-/** Instances of one model that are written anew in every frame. */
-class Batch {
-  readonly mesh: THREE.InstancedMesh;
-  readonly state: THREE.InstancedBufferAttribute;
-  readonly pants: THREE.InstancedBufferAttribute | null = null;
-  n = 0;
-  constructor(name: string, geometry: THREE.BufferGeometry, material: THREE.Material, readonly size: number, pants = false) {
-    const g = new THREE.BufferGeometry();
-    g.setIndex(geometry.index);
-    for (const [name, a] of Object.entries(geometry.attributes)) g.setAttribute(name, a);
-    this.state = new THREE.InstancedBufferAttribute(new Float32Array(size * 4), 4);
-    g.setAttribute("aState", this.state);
-    if (pants) g.setAttribute("aPants", (this.pants = new THREE.InstancedBufferAttribute(new Float32Array(size * 3), 3)));
-    this.mesh = new THREE.InstancedMesh(g, material, size);
-    this.mesh.name = name;
-    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(size * 3).fill(1), 3);
-    this.mesh.frustumCulled = false;
-    for (const a of this.buffers()) a.setUsage(THREE.DynamicDrawUsage);
-  }
-  private buffers() { return [this.mesh.instanceMatrix, this.mesh.instanceColor!, this.state, ...(this.pants ? [this.pants] : [])]; }
-  get full() { return this.n >= this.size; }
-  /** The model looks along (dx, dz). */
-  add(x: number, y: number, z: number, dx: number, dz: number, scale: number, color: THREE.Color | null, a = 0, b = 0, c = 0, d = 0, pants: THREE.Color | null = null, long = scale) {
-    if (this.full) return;
-    const i = this.n++;
-    this.mesh.instanceMatrix.array.set([dz * scale, 0, -dx * scale, 0, 0, scale, 0, 0, dx * long, 0, dz * long, 0, x, y, z, 1], i * 16);
-    if (color) color.toArray(this.mesh.instanceColor!.array, i * 3);
-    this.state.array.set([a, b, c, d], i * 4);
-    if (pants) pants.toArray(this.pants!.array, i * 3);
-  }
-  flush() {
-    this.mesh.count = this.n;
-    this.mesh.visible = this.n > 0;
-    if (this.n) for (const b of this.buffers()) { b.clearUpdateRanges(); b.addUpdateRange(0, this.n * b.itemSize); b.needsUpdate = true; }
-    this.n = 0;
-  }
-  dispose() {
-    // Shared attributes belong to the loaded models. Without them only the buffers of this batch are released.
-    this.mesh.geometry.dispose(); this.mesh.dispose();
-  }
-}
 
 /** Lamps of moving cars, four points for each. */
 class Beacons {
@@ -89,6 +65,11 @@ class Beacons {
       this.lamp.array.set([dx * front, dz * front, front > 0 ? 1 : 0, front > 0 ? 1 : 0.75 + 0.6 * brake], this.n * 4);
       this.n++;
     }
+  }
+  /** Blue light on a roof, visible from all sides. */
+  flash(x: number, y: number, z: number, power: number) {
+    if (this.n >= MOVING * 4) return;
+    this.place.array.set([x, y, z], this.n * 3); this.lamp.array.set([0, 0, 2, power], this.n * 4); this.n++;
   }
   flush(scale: number, dpr: number) {
     const { geometry, material } = this.points;
@@ -116,7 +97,7 @@ function poles(layout: Layout, net: Network) {
   return { signals, lamps };
 }
 
-interface Props { layout: Layout; congestion: number; crowd: number[]; built: { x: number; z: number; w: number; d: number }[] }
+interface Props { layout: Layout; congestion: number; crowd: number[]; built: (Pick<SceneBuilding, "x" | "z" | "w" | "d"> & Partial<SceneBuilding>)[] }
 /** Cars, buses, parked cars, people, traffic lights and lamps. Their number and speed follow the model, the paths are only a picture. */
 export function Street(props: Props) {
   const [models, setModels] = useState<StreetModels | null>(null);
@@ -139,11 +120,12 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
 
   const world = useMemo(() => {
     const net = buildNetwork(layout);
-    const kinds = Array.from({ length: MAX }, (_, i) => { const r = hash01(i, 21); return r < 0.3 ? 0 : r < 0.54 ? 1 : r < 0.8 ? 2 : r < 0.9 ? 3 : 4; });
-    const buses = layout.routes.flatMap((r) => { const route = routeLinks(net, r.points); return route.length ? Array.from({ length: 6 }, (_, i) => ({ size: LENGTH.bus * METRE, route, at: Math.floor((i * route.length) / 6) })) : []; });
-    const traffic = new TrafficModel(net, kinds.map((k) => ({ size: LENGTH[CARS[k]] * METRE })), buses);
+    const shares = CARS.map((c) => c.share), kinds = Array.from({ length: MAX }, (_, i) => pick(hash01(i, 21), shares));
+    const buses = layout.routes.flatMap((r) => { const route = routeLinks(net, r.points); return route.length ? Array.from({ length: 6 }, (_, i) => ({ size: BUS_LENGTH * METRE, route, at: Math.floor((i * route.length) / 6) })) : []; });
+    const traffic = new TrafficModel(net, kinds.map((kind) => ({ size: CARS[kind].length * METRE, kind })), buses);
+    const figures = Array.from({ length: TIER.high.people }, (_, i) => pick(hash01(i, 43), PEOPLE.map((p) => p[2])));
     const lines = traffic.cars.filter((c) => c.route).length;
-    return { net, traffic, lines, people: new WalkerModel(layout, net, TIER.high.people), ...poles(layout, net) };
+    return { net, traffic, lines, figures, people: new WalkerModel(layout, net, TIER.high.people), ...poles(layout, net) };
   }, [layout]);
 
   // New buildings and roads close parks and parking places
@@ -151,27 +133,43 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
     const taken = new Set<number>();
     for (const r of built) for (let z = r.z; z < r.z + r.d; z++) for (let x = r.x; x < r.x + r.w; x++) taken.add(at(x, z));
     world.people.setBlocked((x, z) => taken.has(at(x, z)));
-    const out: { x: number; z: number; dir: number; kind: number; paint: number; order: number }[] = [];
+    const shares = CARS.map((c) => c.share);
+    const out: { x: number; z: number; dx: number; dz: number; kind: number; paint: number; order: number }[] = [];
+    spots.set("wild", wildSpots(layout, (x, z) => taken.has(at(x, z))));
     for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
       if (layout.cells[at(x, z)] !== Cell.Parking || taken.has(at(x, z))) continue;
       for (let i = 0; i < 3; i++) if (hash01(x, z, i, 31) < 0.62)
-        out.push({ x: x + (i + 0.52) / 3 - W / 2, z: z + 0.36 - D / 2, dir: hash01(x, z, i, 32) < 0.7 ? -1 : 1, kind: Math.floor(hash01(x, z, i, 33) * 3), paint: Math.floor(hash01(x, z, i, 34) * PAINT.length), order: hash01(x, z, i, 35) });
+        out.push({ x: x + (i + 0.52) / 3 - W / 2, z: z + 0.36 - D / 2, dx: 0, dz: hash01(x, z, i, 32) < 0.7 ? -1 : 1, kind: pick(hash01(x, z, i, 33) * 0.88, shares), paint: Math.floor(hash01(x, z, i, 34) * PAINT.length), order: hash01(x, z, i, 35) });
+    }
+    // Crews wait beside their stations, customers park in front of a mall. Places are in the frame of the building, like its parts.
+    const crews: Partial<Record<string, [number, number, number, number][]>> = { police: [[POLICE, -0.45, 0.8, 0], [POLICE, 0.1, 0.8, 0]], fire: [[FIRE, -0.4, 0.88, Math.PI / 2]], hospital: [[AMBULANCE, 0.05, 1.45, Math.PI / 2]] };
+    for (const b of built) {
+      if (!b.kind || (b.progress ?? 1) < 1) continue;
+      const seed = b.seed ?? 0, mall = b.kind === "mall" ? Array.from({ length: 7 }, (_, i) => [pick(hash01(seed, i, 36) * 0.8, shares), -1.6 + i * 0.5, 1.66, 0] as const).filter((_, i) => hash01(seed, i) > 0.25) : [];
+      for (const [kind, px, pz, turn] of [...((!b.disabled && crews[b.kind]) || []), ...mall]) {
+        const a = ((b.rot ?? 0) * Math.PI) / 2, cos = Math.cos(a), sin = Math.sin(a);
+        out.push({ x: b.x + b.w / 2 - W / 2 + px * cos + pz * sin, z: b.z + b.d / 2 - D / 2 - px * sin + pz * cos, dx: Math.sin(a + turn), dz: Math.cos(a + turn), kind, paint: Math.floor(hash01(seed, Math.round(px * 10), 37) * PAINT.length), order: 0 });
+      }
     }
     return out;
   }, [built, layout, world]);
+  useEffect(() => () => { spots.delete("wild"); nearTrees.value = 0; }, []);
 
   const draw = useMemo(() => {
-    const vehicle = vehicleMaterial(), person = personMaterial(), pole = poleMaterial(), flat = groundMaterial();
-    const square = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    const cars = CARS.map((k) => new Batch(k, models[k], vehicle, 150)), bus = new Batch("bus", models.bus, vehicle, 60), far = new Batch("car_far", models.car_far, vehicle, 1400), busFar = new Batch("bus_far", models.bus_far, vehicle, 60);
-    const people = PEOPLE.map((k) => new Batch(k, models[k], person, 260, true)), peopleFar = new Batch("person_far", models.person_far, person, TIER.high.people, true);
+    const vehicle = vehicleMaterial(), person = personMaterial(), pole = poleMaterial(), flat = groundMaterial(), leaf = leafMaterial();
+    const square = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), rock = rockGeometry();
+    const cars = CARS.map((k) => new Batch(k.model, models[k.model], vehicle, 150)), bus = new Batch("bus", models.bus, vehicle, 60);
+    const far = new Batch("car_far", models.car_far, vehicle, 1400), bigFar = new Batch("truck_far", models.truck_far, vehicle, 200), busFar = new Batch("bus_far", models.bus_far, vehicle, 60);
+    const boats = ["boat_motor", "boat_ferry"].map((k) => new Batch(k, models[k], vehicle, 4));
+    const people = PEOPLE.map(([k]) => new Batch("person_" + k, models["person_" + k], person, 160, true)), peopleFar = new Batch("person_far", models.person_far, person, TIER.high.people, true);
+    const trees = TREES.map((k, i) => new Batch(k, models[k] ?? rock, leaf, i >= Tree.Shrub ? 3000 : 900));
     const signals = new Batch("signal", models.signal, pole, world.signals.length), lamps = new Batch("lamp", models.lamp, pole, world.lamps.length);
     const ground = new Batch("ground", square, flat, 3600);
-    const all = [ground, ...cars, bus, far, busFar, ...people, peopleFar, signals, lamps], group = new THREE.Group();
+    const all = [ground, ...cars, bus, far, bigFar, busFar, ...boats, ...people, peopleFar, signals, lamps, ...trees], group = new THREE.Group();
     const beacons = new Beacons();
     group.add(...all.map((b) => b.mesh), beacons.points);
     ground.mesh.renderOrder = 1;
-    return { cars, bus, far, busFar, people, peopleFar, signals, lamps, ground, beacons, all, group, dispose() { beacons.dispose(); for (const b of all) b.dispose(); for (const m of [vehicle, person, pole, flat]) m.dispose(); square.dispose(); } };
+    return { cars, bus, far, bigFar, busFar, boats, people, peopleFar, signals, lamps, trees, ground, beacons, all, group, dispose() { beacons.dispose(); for (const b of all) b.dispose(); for (const m of [vehicle, person, pole, flat, leaf]) m.dispose(); square.dispose(); rock.dispose(); } };
   }, [models, world]);
   useEffect(() => () => draw.dispose(), [draw]);
 
@@ -199,33 +197,52 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
       return 0;
     };
     const { ground } = draw;
-    const vehicle = (x: number, z: number, dx: number, dz: number, kind: number, paint: THREE.Color, brake: number, lights: boolean) => {
-      const size = kind < 0 ? 1.4 : 0.8;
+    const vehicle = (x: number, z: number, dx: number, dz: number, kind: number, paint: THREE.Color, brake: number, lights: boolean, duty = false) => {
+      const v = kind < 0 ? null : CARS[kind], size = !v || v.big ? 1.4 : 0.8;
       if (!seen(x, z, lights ? size + 0.9 : size)) return;
-      const d = away(x, z), y = lift(x, z), near = kind < 0 ? draw.bus : draw.cars[kind], rough = kind < 0 ? draw.busFar : draw.far, length = LENGTH[kind < 0 ? "bus" : CARS[kind]] * METRE;
-      (d < q.near && !near.full ? near : rough).add(x, y, z, dx, dz, METRE, paint, lights ? brake : 0);
+      const d = away(x, z), y = lift(x, z), near = v ? draw.cars[kind] : draw.bus, rough = !v ? draw.busFar : v.big ? draw.bigFar : draw.far, length = (v?.length ?? BUS_LENGTH) * METRE;
+      (d < q.near && !near.full ? near : rough).add(x, y, z, dx, dz, METRE, paint, lights ? brake : 0, duty ? 1 : 0);
       if (lights && night > 0.05) draw.beacons.add(x, y, z, dx, dz, length / 2, brake);
+      if (duty && night > 0.05) draw.beacons.flash(x, y + (v!.big ? 0.27 : 0.16), z, (streetTime.value * 1.4) % 1 < 0.5 ? 1.5 : 0.25);
       // The square reaches from the rear of the car to the end of the beams
-      if (d < 75) { const long = length * 2.9; ground.add(x + dx * long * 0.32, y + 0.006, z + dz * long * 0.32, dx, dz, kind < 0 ? 0.62 : 0.46, null, 0.42 * (1 - 0.5 * night), lights ? 0.9 : 0, 1, 0, null, long); }
+      if (d < 75) { const long = length * 2.9; ground.add(x + dx * long * 0.32, y + 0.006, z + dz * long * 0.32, dx, dz, size > 1 ? 0.62 : 0.46, null, 0.42 * (1 - 0.5 * night), lights ? 0.9 : 0, 1, 0, null, long); }
     };
     if (night > 0.03 && q.poles) for (const l of world.lamps) if (seen(l.x, l.z, 1.2)) ground.add(l.x + l.dx * 0.18, 0.004, l.z + l.dz * 0.18, 0, 1, 2.3, null, 0, 0.5);
     for (let i = 0; i < Math.min(running, traffic.cars.length); i++) {
       const car = traffic.cars[i], p = traffic.pose(car);
       if (car.route) { vehicle(p.x, p.z, p.dx, p.dz, -1, BUS, Number(car.brake), true); continue; }
-      const kind = CARS.findIndex((k) => Math.abs(LENGTH[k] * METRE - car.size) < 1e-6), taxi = kind === 0 && i % 7 === 0;
-      vehicle(p.x, p.z, p.dx, p.dz, taxi ? 4 : kind, taxi ? TAXI : PAINT[i % PAINT.length], Number(car.brake), true);
+      const v = CARS[car.kind];
+      vehicle(p.x, p.z, p.dx, p.dz, car.kind, v.paint[i % v.paint.length], Number(car.brake), true, v.crew && Math.floor(traffic.time / 30 + i * 0.37) % 3 === 0);
     }
-    for (const c of parked) if (c.order < q.parked && away(c.x, c.z) < 80) vehicle(c.x, c.z, 0, c.dir, c.kind, PAINT[c.paint], 0, false);
+    for (const c of parked) if (c.order < q.parked && away(c.x, c.z) < 80) { const { paint } = CARS[c.kind]; vehicle(c.x, c.z, c.dx, c.dz, c.kind, paint[c.paint % paint.length], 0, false); }
+
+    for (let i = 0; i < BOATS; i++) {
+      const b = boatAt(layout, i, traffic.time), long = (b.ferry ? 11.5 : 4.25) * METRE;
+      wakes.value[i].set(b.x + b.dir * long * 0.8, b.z, b.dir, calm.current ? 0 : b.ferry ? 2 : 1);
+      if (seen(b.x, b.z, 1.4)) draw.boats[Number(b.ferry)].add(b.x, -0.55 + 0.008 * Math.sin(traffic.time * 1.3 + i), b.z, Math.sin(b.turn), Math.cos(b.turn), METRE * b.grow, HULLS[i]);
+    }
+
+    // Detailed trees, bushes and stones around the camera
+    nearTrees.value = q.trees;
+    if (q.trees && eye.y < q.trees) for (const list of spots.values()) for (const t of list) {
+      const dx = t.x - eye.x, dz = t.z - eye.z, flat2 = dx * dx + dz * dz;
+      if (flat2 > q.trees * q.trees || t.order >= planted.share) continue;
+      const d = Math.sqrt(flat2 + (t.y - eye.y) ** 2);
+      if (d >= q.trees || !seen(t.x, t.z, 1.3 + t.y)) continue;
+      const small = t.kind >= Tree.Shrub, grow = small ? Math.min(1, (q.trees - d) / (q.trees * 0.25)) : 1, unit = t.kind === Tree.Rock ? 1 : METRE;
+      const model = t.kind === Tree.Shrub ? 12 : 1;
+      draw.trees[t.kind].put(t.x, t.y, t.z, t.turn, t.s * grow * unit * model, t.h * grow * unit * model, t.color, small ? 0 : t.x * 3 + t.z);
+    }
 
     if (walking) for (let i = 0; i < people.walkers.length; i++) {
       const w = people.walkers[i];
       if (!w.active || !seen(w.x, w.z, 0.2)) continue;
-      const d = away(w.x, w.z), kind = i % 11 === 0 ? 2 : i % 5 === 0 ? 3 : i % 2, batch = draw.people[kind], tall = TALL[kind], y = lift(w.x, w.z);
+      const d = away(w.x, w.z), kind = world.figures[i], [, height, , wear] = PEOPLE[kind], batch = draw.people[kind], tall = height / 1.76, y = lift(w.x, w.z);
       // Nobody pops up: figures grow and shrink at the rim of the circle
       const rim = Math.min(1, Math.max(0, (focus.radius * 1.04 - Math.hypot(w.x - focus.x, w.z - focus.z)) / (focus.radius * 0.1)));
       if (rim <= 0) continue;
-      const dx = Math.sin(w.heading), dz = Math.cos(w.heading), shirt = SHIRTS[(i * 7) % SHIRTS.length], pants = PANTS[(i * 5) % PANTS.length], skin = hash01(i, 41);
-      if (d < q.near * 0.5 && !batch.full) batch.add(w.x, y, w.z, dx, dz, METRE * w.size * rim, shirt, w.phase, w.moving, skin, tall, pants);
+      const dx = Math.sin(w.heading), dz = Math.cos(w.heading), shirts = wear ?? SHIRTS, shirt = shirts[Math.floor(hash01(i, 44) * shirts.length)], pants = PANTS[Math.floor(hash01(i, 45) * PANTS.length)], skin = hash01(i, 41);
+      if (d < q.faces && !batch.full) batch.add(w.x, y, w.z, dx, dz, METRE * w.size * rim, shirt, w.phase, w.moving, skin, tall, pants);
       else draw.peopleFar.add(w.x, y, w.z, dx, dz, METRE * w.size * tall * rim, shirt, w.phase, w.moving, skin, 1, pants);
       if (d < 34) ground.add(w.x, y + 0.006, w.z, 0, 1, 0.11 * rim, null, 0.4 * (1 - 0.5 * night));
     }
