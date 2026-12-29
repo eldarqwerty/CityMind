@@ -14,7 +14,7 @@ export function Account() {
   if (!cloudConfigured) return null;
   const submit = async (create: boolean) => { setBusy(true); const r = await c.signIn(email.trim(), password, create); setBusy(false); setPassword(""); setMessage(r === "ok" ? "" : "account." + r); };
   return (
-    <section data-account className="grid gap-2.5 border-t px-4 py-4"><h3 className="text-sm">{t("account.title")}</h3>
+    <section data-account className="grid grid-cols-1 gap-2.5 border-t px-4 py-4"><h3 className="text-sm">{t("account.title")}</h3>
       {!c.user ? (
         <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void submit(false); }}>
           <p className="text-[13px] text-soft">{t("account.intro")}</p>
@@ -25,9 +25,9 @@ export function Account() {
         </form>
       ) : (
         <>
-          <p className="text-[13px] text-soft">{c.user.email}. {t("account.sync." + c.sync)}</p>
+          <p className="text-[13px] wrap-anywhere text-soft">{c.user.email}. {t("account.sync." + c.sync)}</p>
           {c.sync === "choice" && c.remote && city ? (
-            <div role="alert" className="grid gap-2 rounded-md border border-warn/50 p-3 text-[13px]"><p>{t("account.choice", { cloud: `${c.remote.name}, ${f.date(c.remote.month)}`, local: `${city.name}, ${f.date(city.month)}` })}</p><Button onClick={() => void c.choose("cloud")}><CloudDownload size={15} />{t("account.useCloud")}</Button><Button onClick={() => void c.choose("local")}><CloudUpload size={15} />{t("account.useLocal")}</Button></div>
+            <div role="alert" className="grid grid-cols-1 gap-2 rounded-md border border-warn/50 p-3 text-[13px]"><p>{t("account.choice", { cloud: `${c.remote.name}, ${f.date(c.remote.month)}`, local: `${city.name}, ${f.date(city.month)}` })}</p><Button className="h-auto whitespace-normal py-2" onClick={() => void c.choose("cloud")}><CloudDownload size={15} />{t("account.useCloud")}</Button><Button className="h-auto whitespace-normal py-2" onClick={() => void c.choose("local")}><CloudUpload size={15} />{t("account.useLocal")}</Button></div>
           ) : null}
           {c.saves.length ? <ul className="grid gap-0.5">{c.saves.map((s) => <li key={s.slot} className="flex items-center gap-1 py-1"><div className="mr-auto min-w-0"><span className="block truncate text-[13px]">{s.title || s.name}</span><span className="num block text-xs text-muted">{f.date(s.month)} · {f.stamp(s.updated_at)}</span></div><IconButton label={t("save.restore", { name: s.title || s.name })} onClick={async () => { const ok = await c.restore(s.slot); toast(ok ? "good" : "bad", ok ? "toast.loaded" : "toast.loadFailed"); }}><CloudDownload size={16} /></IconButton><IconButton label={t("save.delete", { name: s.title || s.name })} onClick={() => void c.remove(s.slot)}><Trash2 size={16} /></IconButton></li>)}</ul> : null}
           <div className="flex flex-wrap gap-2"><Button onClick={async () => { const ok = await c.saveCopy(f.date(city!.month)); toast(ok ? "good" : "bad", ok ? "toast.saved" : "account.error"); }}><CloudUpload size={15} />{t("account.saveCopy")}</Button><Button onClick={() => void c.signOut()}>{t("account.signOut")}</Button></div>

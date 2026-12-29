@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
-import { Bell, ChevronsRight, CloudOff, Cloud, Languages, LoaderCircle, Maximize2, Pause, Play } from "lucide-react";
+import { Bell, ChevronsRight, CloudOff, Cloud, Languages, LoaderCircle, Maximize2, Pause, Play, UserRound } from "lucide-react";
 import { metric } from "@/sim/engine";
+import { cloudConfigured, useCloud } from "@/lib/cloud";
 import { useGame, type Speed } from "@/lib/game";
 import { LOCALE_NAME, LOCALES, useLocale, useT } from "@/lib/i18n";
 import { newsText } from "@/lib/text";
@@ -9,6 +10,7 @@ import { useUI } from "@/lib/ui";
 import { quarter, yearly } from "@/lib/view";
 import { cn, IconButton, Logo } from "../ui";
 import { Menu, MenuItem } from "../ui/Menu";
+import { Account } from "./Account";
 
 const JUMPS = [1, 3, 12, 60, 120, 240];
 function Figure({ label, value, note, tone, onClick }: { label: string; value: string; note?: string; tone?: "good" | "bad"; onClick: () => void }) {
@@ -33,6 +35,16 @@ export function SaveState() {
   const { t } = useT();
   const Icon = status === "offline" ? CloudOff : status === "saving" ? LoaderCircle : Cloud;
   return <span role="status" title={t("save." + status)} className={cn("grid size-[34px] flex-none place-items-center", status === "offline" ? "text-warn" : "text-muted")}><Icon size={17} aria-hidden="true" className={status === "saving" ? "animate-spin" : undefined} /><span className="sr-only">{t("save." + status)}</span></span>;
+}
+function AccountMenu() {
+  const user = useCloud((s) => s.user), waiting = useCloud((s) => s.sync === "choice");
+  const { t } = useT();
+  if (!cloudConfigured) return null;
+  return (
+    <Menu label={t("account.title") + (waiting ? `, ${t("account.sync.choice")}` : "")} trigger={<span className={cn("relative", user && "text-cyan")}><UserRound size={17} />{waiting ? <span className="absolute -top-1 -right-1 size-2 rounded-full bg-warn" /> : null}</span>} className="w-[340px] p-0 [&>section]:border-t-0">
+      {() => <Account />}
+    </Menu>
+  );
 }
 export function Clock() {
   const speed = useGame((s) => s.speed), setSpeed = useGame((s) => s.setSpeed), month = useGame((s) => s.state!.month), dispatch = useGame((s) => s.dispatch);
@@ -73,6 +85,7 @@ export function TopBar() {
             {() => <ol className="scroll max-h-[60svh] divide-y">{state.news.slice(0, 20).map((n, i) => <li key={i} className="px-3.5 py-2.5 text-[13px]"><span className="num block text-xs text-muted">{f.date(n.month)}</span><span className={n.tone === "bad" ? "text-[#fca5a5]" : undefined}>{newsText(n, t, f)}</span></li>)}</ol>}
           </Menu>
           <SaveState />
+          <div className="max-sm:hidden"><AccountMenu /></div>
           <div className="max-sm:hidden"><LanguageMenu /></div>
           <div className="max-md:hidden"><IconButton label={t("ui.hideAll")} aria-keyshortcuts="H" onClick={() => set({ chrome: false })}><Maximize2 size={16} /></IconButton></div>
         </div>

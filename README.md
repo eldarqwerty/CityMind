@@ -8,7 +8,7 @@
 
 ![Камера обходит город по кругу](docs/screenshots/turn.webp)
 
-**Стек:** Next.js 16, React 19, TypeScript, Three.js, LangGraph, PostgreSQL (Supabase, по желанию), Zod, Vitest, Playwright, Blender.
+**Стек:** Next.js 16, React 19, TypeScript, Three.js, LangGraph, PostgreSQL (Supabase), Zod, Vitest, Playwright, Blender.
 
 Novaterra — вымышленный город. Коэффициенты модели подобраны автором и не откалиброваны по статистике.
 
@@ -51,7 +51,7 @@ npm start
 | Сервис | Переменные | Что меняется |
 |---|---|---|
 | Языковая модель | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `LLM_DAILY_LIMIT` | Агенты пишут анализ текстом. Числа и команды по-прежнему считает модель города. При ошибке работает локальный режим |
-| Supabase | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Вход и облачное сохранение. Сначала примените [миграцию](supabase/migrations) |
+| Supabase | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Вход и облачное сохранение. Сначала примените [миграции](supabase/migrations) |
 | Turso | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Постоянное хранилище гостевых городов |
 | Vercel Blob | `BLOB_READ_WRITE_TOKEN` | То же самое на Vercel. При двух хранилищах приоритет у Turso |
 

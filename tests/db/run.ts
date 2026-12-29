@@ -63,6 +63,7 @@ it("gives nothing to an anonymous visitor", () => {
   for (const t of ["profiles", "cities", "simulation_sessions", "buildings", "districts", "policy_history", "scenario_snapshots", "ai_reports"]) fails(as(null, `select * from ${t};`), /permission denied/);
   fails(as(null, save(city, 0)), /permission denied/);
 });
+it("does not let a signed-in user empty a table", () => { for (const t of ["cities", "buildings", "profiles"]) fails(as(A, `truncate ${t} cascade;`), /permission denied/); });
 it("rejects an unknown format and too many saves", () => {
   fails(as(A, "select * from save_city('other', 0, '{\"schema\":3,\"districts\":[]}');"), /Unknown city format/);
   for (let i = 0; i < 20; i++) assert.equal(ok(as(A, save(city, 0, "slot-" + i))), "t|1");
