@@ -134,7 +134,7 @@ function DistrictInfo({ state, id }: { state: CityState; id: number }) {
       <Facts rows={[[t("dm.population"), f.int(d.population)], [t("dm.housing"), f.int(d.housing)], [t("dm.jobs"), f.int(d.jobs)], [t("dm.income"), layerText("income", d.income, f)], [t("dm.landValue"), f.int(d.landValue)], [t("dm.energy"), f.int(d.energy) + " MW"]]} />
       {layer && reasons.length ? <div className="rounded-md border bg-bg2 px-3 py-2 text-[13px]"><h3 className="mb-1 text-[13px]">{t("why.title", { name: t("layer." + layer) })}</h3><ul className="grid gap-0.5 text-soft">{reasons.map((r) => <li key={r}>{r}</li>)}</ul></div> : null}
       <div className="grid gap-2.5 border-t pt-3">{DISTRICT_ROWS.map((r) => <Meter key={r.key} label={t("dm." + r.key)} value={d[r.key]} text={f.int(d[r.key])} good={r.good} />)}</div>
-      <Button onClick={() => { const kind = HELP[weak.key]!; const s = findSites(state, kind as Exclude<Kind, "road">, 1, id)[0]; pickTool(kind); if (s) { const size = CATALOG[kind].size, cell = { x: s.x + Math.floor(size[s.rot % 2] / 2), z: s.z + Math.floor(size[1 - (s.rot % 2)] / 2) }; set({ rot: s.rot, pinned: cell, cell }); fly({ type: "focus", ...cell, distance: 30 }); } }}>
+      <Button className="h-auto min-h-9 whitespace-normal py-2 text-center" onClick={() => { const kind = HELP[weak.key]!; const s = findSites(state, kind as Exclude<Kind, "road">, 1, id)[0]; pickTool(kind); if (s) { const size = CATALOG[kind].size, cell = { x: s.x + Math.floor(size[s.rot % 2] / 2), z: s.z + Math.floor(size[1 - (s.rot % 2)] / 2) }; set({ rot: s.rot, pinned: cell, cell }); fly({ type: "focus", ...cell, distance: 30 }); } }}>
         {t("inspect.help", { metric: t("dm." + weak.key), kind: t("kind." + HELP[weak.key]) })}
       </Button>
     </>
