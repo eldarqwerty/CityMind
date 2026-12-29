@@ -8,7 +8,9 @@
 
 ![Камера обходит город по кругу](docs/screenshots/turn.webp)
 
-**Стек:** Next.js 16, React 19, TypeScript, Three.js, LangGraph, PostgreSQL (Supabase), Zod, Vitest, Playwright, Blender.
+![Магазины и заправка днём, автомойка и бургерная ночью](docs/screenshots/shops.webp)
+
+**Стек:** Next.js 16, React 19, TypeScript, Three.js, LangGraph, PostgreSQL (Supabase), Zod, Vitest, Playwright, Blender, Figma.
 
 Novaterra — вымышленный город. Коэффициенты модели подобраны автором и не откалиброваны по статистике.
 

@@ -1,4 +1,4 @@
-"""Shapes and the mesh collector shared by street.py, people.py and trees.py."""
+"""Shapes and the mesh collector shared by street.py, shops.py, people.py and trees.py."""
 import math
 
 import bpy  # first: it makes the two modules below available
@@ -51,6 +51,14 @@ class Model:
     def quad(self, points, color, u=0.0, v=0.0):
         """One visible side. Points go counterclockwise when seen from outside."""
         self._paint([self.bm.faces.new([self.bm.verts.new(p) for p in points])], color, u, v, False)
+
+    def picture(self, points, cell):
+        """A side with a piece of public/models/signs.webp. cell: left, top, width and height on the 1024 x 704 sheet. Alpha 0 tells the shader."""
+        x, y, w, h = cell
+        face = self.bm.faces.new([self.bm.verts.new(p) for p in points])
+        for loop, (u, v) in zip(face.loops, ((x, y + h), (x + w, y + h), (x + w, y), (x, y))):
+            loop[self.col] = (1, 1, 1, 0)
+            loop[self.uv].uv = (u / 1024, 1 - v / 704)
 
     def finish(self):
         mesh = bpy.data.meshes.new(self.name)

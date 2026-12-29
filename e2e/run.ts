@@ -58,6 +58,8 @@ async function pages(browser: Browser) {
 async function city(browser: Browser) {
   const page = await open(browser, "/city", { name: "city" });
   await page.waitForSelector("[data-stage='2d']");
+  const businesses = Number(await page.locator("[data-businesses]").getAttribute("data-businesses"));
+  if (businesses < 8) problems.push(`only ${businesses} businesses on the map`);
   const month = () => page.locator("time").first().innerText();
   const jump = async (label: string) => { await page.getByRole("button", { name: "Move forward" }).click(); await page.getByRole("button", { name: label, exact: true }).click(); };
   const cash = () => page.getByRole("group", { name: "Key figures" }).or(page.locator("header [role=group]").first()).first().innerText();

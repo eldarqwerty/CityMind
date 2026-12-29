@@ -10,8 +10,10 @@ import { Batch } from "./batch";
 import { boatAt, BOATS, wakes, wildSpots } from "../nature/land";
 import { nearTrees, planted, rockGeometry, spots, TREES, Tree } from "../nature/trees";
 import type { SceneBuilding } from "../parts";
-import { beaconMaterial, groundMaterial, leafMaterial, METRE, personMaterial, poleMaterial, streetModels, streetTime, vehicleMaterial, type StreetModels } from "./models";
+import { beaconMaterial, groundMaterial, leafMaterial, personMaterial, poleMaterial, streetModels, streetTime, vehicleMaterial, type StreetModels } from "./models";
 import { buildNetwork, CYCLE, routeLinks, TrafficModel, type Network } from "./network";
+import { METRE, openPlaces, placesOf, spotOf, type Place } from "./places";
+import { BASE, guests, Shops, vacuums } from "./shops";
 import { WalkerModel, type Focus } from "./walkers";
 
 const PAINT = [0xf1f3f5, 0xdfe3e6, 0x20252b, 0x15181c, 0x8d969e, 0x6b747c, 0xa8322b, 0x2d5c94, 0x1f3d63, 0x3f5a48, 0xb98b52].map((c) => new THREE.Color(c));
@@ -40,9 +42,9 @@ const PEOPLE: [string, number, number, THREE.Color[]?][] = [
 const pick = (r: number, shares: number[]) => { let k = 0; for (let sum = shares[0]; k < shares.length - 1 && r >= sum; sum += shares[++k]); return k; };
 const MAX = 420, MOVING = MAX + 40;
 const TIER = {
-  low: { cars: 0.25, people: 90, near: 9, faces: 4, walk: 26, poles: 0, parked: 0.4, trees: 0 },
-  medium: { cars: 0.6, people: 320, near: 22, faces: 7, walk: 44, poles: 34, parked: 0.75, trees: 15 },
-  high: { cars: 1, people: 640, near: 34, faces: 12, walk: 60, poles: 52, parked: 1, trees: 26 },
+  low: { shops: 0, cars: 0.25, people: 90, near: 9, faces: 4, walk: 26, poles: 0, parked: 0.4, trees: 0 },
+  medium: { shops: 30, cars: 0.6, people: 320, near: 22, faces: 7, walk: 44, poles: 34, parked: 0.75, trees: 15 },
+  high: { shops: 48, cars: 1, people: 640, near: 34, faces: 12, walk: 60, poles: 52, parked: 1, trees: 26 },
 };
 
 /** Lamps of moving cars, four points for each. */
@@ -125,17 +127,24 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
     const traffic = new TrafficModel(net, kinds.map((kind) => ({ size: CARS[kind].length * METRE, kind })), buses);
     const figures = Array.from({ length: TIER.high.people }, (_, i) => pick(hash01(i, 43), PEOPLE.map((p) => p[2])));
     const lines = traffic.cars.filter((c) => c.route).length;
-    return { net, traffic, lines, figures, people: new WalkerModel(layout, net, TIER.high.people), ...poles(layout, net) };
-  }, [layout]);
+    const places = models.lot_shops ? placesOf(layout, net) : [], { signals, lamps } = poles(layout, net);
+    // No lamp stands in a driveway
+    const free = lamps.filter((l) => !places.some((p) => p.gates?.some((g) => Math.hypot(g.x - l.x, g.z - l.z) < 0.42)));
+    return { net, traffic, lines, figures, places, open: null as string | null, people: new WalkerModel(layout, net, TIER.high.people), signals, lamps: free };
+  }, [layout, models]);
 
   // New buildings and roads close parks and parking places
   const parked = useMemo(() => {
     const taken = new Set<number>();
     for (const r of built) for (let z = r.z; z < r.z + r.d; z++) for (let x = r.x; x < r.x + r.w; x++) taken.add(at(x, z));
     world.people.setBlocked((x, z) => taken.has(at(x, z)));
+    const places = openPlaces(world.places, (c) => taken.has(c)), key = places.map((p) => p.id).join();
+    if (world.open !== key) { world.open = key; world.traffic.setPlaces(places); world.people.setPlaces(places); }
+    const lots = new Set(places.flatMap((p) => p.cells));
     const shares = CARS.map((c) => c.share);
     const out: { x: number; z: number; dx: number; dz: number; kind: number; paint: number; order: number }[] = [];
-    spots.set("wild", wildSpots(layout, (x, z) => taken.has(at(x, z))));
+    for (const p of places) if (p.kind === "wash") for (const v of vacuums(p)) { const [x, z] = spotOf(p, v, -6.4); out.push({ x, z, dx: -p.dx, dz: -p.dz, kind: pick(hash01(p.seed, v + 9, 64) * 0.7, shares), paint: Math.floor(hash01(p.seed, v + 9, 65) * PAINT.length), order: 0 }); }
+    spots.set("wild", wildSpots(layout, (x, z) => taken.has(at(x, z)) || lots.has(at(x, z))));
     for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
       if (layout.cells[at(x, z)] !== Cell.Parking || taken.has(at(x, z))) continue;
       for (let i = 0; i < 3; i++) if (hash01(x, z, i, 31) < 0.62)
@@ -151,8 +160,10 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
         out.push({ x: b.x + b.w / 2 - W / 2 + px * cos + pz * sin, z: b.z + b.d / 2 - D / 2 - px * sin + pz * cos, dx: Math.sin(a + turn), dz: Math.cos(a + turn), kind, paint: Math.floor(hash01(seed, Math.round(px * 10), 37) * PAINT.length), order: 0 });
       }
     }
-    return out;
+    return { cars: out, key };
   }, [built, layout, world]);
+  const open = useMemo(() => { const ids = new Set(parked.key.split(",")); return world.places.filter((p) => ids.has(p.id)); }, [parked.key, world]);
+  const idle = useMemo(() => open.flatMap(guests), [open]);
   useEffect(() => () => { spots.delete("wild"); nearTrees.value = 0; }, []);
 
   const draw = useMemo(() => {
@@ -166,16 +177,17 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
     const signals = new Batch("signal", models.signal, pole, world.signals.length), lamps = new Batch("lamp", models.lamp, pole, world.lamps.length);
     const ground = new Batch("ground", square, flat, 3600);
     const all = [ground, ...cars, bus, far, bigFar, busFar, ...boats, ...people, peopleFar, signals, lamps, ...trees], group = new THREE.Group();
-    const beacons = new Beacons();
-    group.add(...all.map((b) => b.mesh), beacons.points);
+    const beacons = new Beacons(), shops = new Shops(models);
+    group.add(...all.map((b) => b.mesh), beacons.points, shops.group);
     ground.mesh.renderOrder = 1;
-    return { cars, bus, far, bigFar, busFar, boats, people, peopleFar, signals, lamps, trees, ground, beacons, all, group, dispose() { beacons.dispose(); for (const b of all) b.dispose(); for (const m of [vehicle, person, pole, flat, leaf]) m.dispose(); square.dispose(); rock.dispose(); } };
+    return { cars, bus, far, bigFar, busFar, boats, people, peopleFar, signals, lamps, trees, ground, beacons, shops, all, group, dispose() { beacons.dispose(); shops.dispose(); for (const b of all) b.dispose(); for (const m of [vehicle, person, pole, flat, leaf]) m.dispose(); square.dispose(); rock.dispose(); } };
   }, [models, world]);
   useEffect(() => () => draw.dispose(), [draw]);
+  useEffect(() => draw.shops.open(open), [draw, open]);
 
-  const scratch = useMemo(() => ({ frustum: new THREE.Frustum(), matrix: new THREE.Matrix4(), sphere: new THREE.Sphere(), look: new THREE.Vector3(), focus: { x: 0, z: 0, radius: 20 } as Focus }), []);
+  const scratch = useMemo(() => ({ frustum: new THREE.Frustum(), matrix: new THREE.Matrix4(), sphere: new THREE.Sphere(), look: new THREE.Vector3(), focus: { x: 0, z: 0, radius: 20 } as Focus, washing: new Set<Place>(), pumps: [] as { x: number; z: number; dx: number; dz: number; id: number }[] }), []);
   useFrame(({ camera, gl }, raw) => {
-    const { traffic, people } = world, tier = useUI.getState().tier, q = TIER[tier], night = uniforms.uNight.value, { frustum, sphere, look, focus } = scratch;
+    const { traffic, people } = world, tier = useUI.getState().tier, q = TIER[tier], night = uniforms.uNight.value, { frustum, sphere, look, focus, washing, pumps } = scratch;
     const dt = calm.current ? 0 : Math.min(raw, 0.05), share = Math.min(1, 0.3 + congestion / 70);
     const running = world.lines + Math.floor(MAX * share * q.cars * (1 - 0.35 * night));
     traffic.step(dt, Math.max(0.4, 1.2 - congestion / 110), Math.min(running, traffic.cars.length));
@@ -186,7 +198,7 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
     const reach = Math.min(90, camera.position.y / Math.max(0.05, -look.y));
     focus.x = camera.position.x + look.x * reach; focus.z = camera.position.z + look.z * reach; focus.radius = Math.min(30, Math.max(9, reach * 0.6));
     const walking = reach < q.walk;
-    if (walking) people.step(dt, traffic.time, focus, crowd, Math.floor(q.people * Math.min(1, (focus.radius / 24) ** 1.6) * (1 - 0.45 * night)), traffic.busy); else traffic.busy.fill(0);
+    if (walking) people.step(dt, traffic.time, focus, crowd, Math.floor(q.people * Math.min(1, (focus.radius / 24) ** 1.6) * (1 - 0.45 * night)), traffic.busy); else { traffic.busy.fill(0); people.leaveGates(); }
 
     frustum.setFromProjectionMatrix(scratch.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const seen = (x: number, z: number, r: number) => { sphere.center.set(x, 0.1, z); sphere.radius = r; return frustum.intersectsSphere(sphere); };
@@ -197,24 +209,31 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
       return 0;
     };
     const { ground } = draw;
-    const vehicle = (x: number, z: number, dx: number, dz: number, kind: number, paint: THREE.Color, brake: number, lights: boolean, duty = false) => {
+    const vehicle = (x: number, z: number, dx: number, dz: number, kind: number, paint: THREE.Color, brake: number, lights: boolean, duty = false, floor = 0) => {
       const v = kind < 0 ? null : CARS[kind], size = !v || v.big ? 1.4 : 0.8;
       if (!seen(x, z, lights ? size + 0.9 : size)) return;
-      const d = away(x, z), y = lift(x, z), near = v ? draw.cars[kind] : draw.bus, rough = !v ? draw.busFar : v.big ? draw.bigFar : draw.far, length = (v?.length ?? BUS_LENGTH) * METRE;
+      const d = away(x, z), y = floor || lift(x, z), near = v ? draw.cars[kind] : draw.bus, rough = !v ? draw.busFar : v.big ? draw.bigFar : draw.far, length = (v?.length ?? BUS_LENGTH) * METRE;
       (d < q.near && !near.full ? near : rough).add(x, y, z, dx, dz, METRE, paint, lights ? brake : 0, duty ? 1 : 0);
       if (lights && night > 0.05) draw.beacons.add(x, y, z, dx, dz, length / 2, brake);
       if (duty && night > 0.05) draw.beacons.flash(x, y + (v!.big ? 0.27 : 0.16), z, (streetTime.value * 1.4) % 1 < 0.5 ? 1.5 : 0.25);
       // The square reaches from the rear of the car to the end of the beams
       if (d < 75) { const long = length * 2.9; ground.add(x + dx * long * 0.32, y + 0.006, z + dz * long * 0.32, dx, dz, size > 1 ? 0.62 : 0.46, null, 0.42 * (1 - 0.5 * night), lights ? 0.9 : 0, 1, 0, null, long); }
     };
+    washing.clear(); pumps.length = 0;
     if (night > 0.03 && q.poles) for (const l of world.lamps) if (seen(l.x, l.z, 1.2)) ground.add(l.x + l.dx * 0.18, 0.004, l.z + l.dz * 0.18, 0, 1, 2.3, null, 0, 0.5);
     for (let i = 0; i < Math.min(running, traffic.cars.length); i++) {
       const car = traffic.cars[i], p = traffic.pose(car);
       if (car.route) { vehicle(p.x, p.z, p.dx, p.dz, -1, BUS, Number(car.brake), true); continue; }
       const v = CARS[car.kind];
-      vehicle(p.x, p.z, p.dx, p.dz, car.kind, v.paint[i % v.paint.length], Number(car.brake), true, v.crew && Math.floor(traffic.time / 30 + i * 0.37) % 3 === 0);
+      vehicle(p.x, p.z, p.dx, p.dz, car.kind, v.paint[i % v.paint.length], Number(car.brake), true, v.crew && !car.visit && Math.floor(traffic.time / 30 + i * 0.37) % 3 === 0, car.visit ? BASE + 0.03 * METRE : 0);
+      if (car.visit && away(p.x, p.z) < q.shops) {
+        const { place, rest } = car.visit, x = ((p.x - place.x) * place.dz - (p.z - place.z) * place.dx) / METRE, y = -((p.x - place.x) * place.dx + (p.z - place.z) * place.dz) / METRE;
+        if (place.kind === "wash" && Math.abs(y - 5) < 0.8 && x > -7 && x < 7) { washing.add(place); draw.shops.foam(place, x, p); }
+        // The driver fills up between the car and the pump
+        if (place.kind === "fuel" && rest > 0.4) { const side = y < -1 ? -2.75 : 0.25, [fx, fz] = spotOf(place, x + 0.7, side), s = side < -1 ? -1 : 1; pumps.push({ x: fx, z: fz, dx: place.dx * s, dz: place.dz * s, id: i }); }
+      }
     }
-    for (const c of parked) if (c.order < q.parked && away(c.x, c.z) < 80) { const { paint } = CARS[c.kind]; vehicle(c.x, c.z, c.dx, c.dz, c.kind, paint[c.paint % paint.length], 0, false); }
+    for (const c of parked.cars) if (c.order < q.parked && away(c.x, c.z) < 80) { const { paint } = CARS[c.kind]; vehicle(c.x, c.z, c.dx, c.dz, c.kind, paint[c.paint % paint.length], 0, false); }
 
     for (let i = 0; i < BOATS; i++) {
       const b = boatAt(layout, i, traffic.time), long = (b.ferry ? 11.5 : 4.25) * METRE;
@@ -236,8 +255,8 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
 
     if (walking) for (let i = 0; i < people.walkers.length; i++) {
       const w = people.walkers[i];
-      if (!w.active || !seen(w.x, w.z, 0.2)) continue;
-      const d = away(w.x, w.z), kind = world.figures[i], [, height, , wear] = PEOPLE[kind], batch = draw.people[kind], tall = height / 1.76, y = lift(w.x, w.z);
+      if (!w.active || w.inside > 0 || !seen(w.x, w.z, 0.2)) continue;
+      const d = away(w.x, w.z), kind = world.figures[i], [, height, , wear] = PEOPLE[kind], batch = draw.people[kind], tall = height / 1.76, y = w.errand?.phase ? w.errand.door.y : lift(w.x, w.z);
       // Nobody pops up: figures grow and shrink at the rim of the circle
       const rim = Math.min(1, Math.max(0, (focus.radius * 1.04 - Math.hypot(w.x - focus.x, w.z - focus.z)) / (focus.radius * 0.1)));
       if (rim <= 0) continue;
@@ -246,6 +265,20 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
       else draw.peopleFar.add(w.x, y, w.z, dx, dz, METRE * w.size * tall * rim, shirt, w.phase, w.moving, skin, 1, pants);
       if (d < 34) ground.add(w.x, y + 0.006, w.z, 0, 1, 0.11 * rim, null, 0.4 * (1 - 0.5 * night));
     }
+    // Guests who sit or stand at the businesses
+    const stand = (g: { x: number; z: number; dx: number; dz: number; id: number }, y: number, kind: number, sits: boolean) => {
+      const d = away(g.x, g.z);
+      if (d > q.faces * 3.2 || !seen(g.x, g.z, 0.2)) return;
+      const [, height, , wear] = PEOPLE[kind], shirts = wear ?? SHIRTS, tall = height / 1.76, shirt = shirts[Math.floor(hash01(g.id, 44) * shirts.length)], pants = PANTS[Math.floor(hash01(g.id, 45) * PANTS.length)], near = d < q.faces && !draw.people[kind].full;
+      (near ? draw.people[kind] : draw.peopleFar).add(g.x, y - (sits ? 0.36 * METRE : 0), g.z, g.dx, g.dz, METRE * (near ? 1 : tall), shirt, sits ? Math.PI / 2 : 0, sits ? 2 : 0, hash01(g.id, 41), near ? tall : 1, pants);
+      if (!sits) ground.add(g.x, y + 0.006, g.z, 0, 1, 0.11, null, 0.4 * (1 - 0.5 * night));
+    };
+    if (walking && q.shops) {
+      for (const g of idle) if (g.order < 0.8 - 0.35 * night || !g.sits) stand(g, g.y, g.kind, g.sits);
+      for (const g of pumps) stand(g, BASE + 0.03 * METRE, g.id % 5, false);
+    }
+    draw.shops.frame(dt, q.shops, away, seen, ground, (p) => washing.has(p));
+    if (draw.shops.changed) { draw.shops.changed = false; gl.shadowMap.needsUpdate = true; }
     if (q.poles) {
       for (const s of world.signals) if (away(s.x, s.z) < q.poles && seen(s.x, s.z, 0.5)) draw.signals.add(s.x, 0, s.z, s.dx, s.dz, METRE, null, s.shift, 1);
       for (const l of world.lamps) if (away(l.x, l.z) < q.poles && seen(l.x, l.z, 0.8)) draw.lamps.add(l.x, 0, l.z, l.dx, l.dz, METRE, null);

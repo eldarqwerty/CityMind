@@ -3,15 +3,15 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CYCLE } from "./network";
 import { uniforms } from "../materials";
 
-/** Metres of the Blender models to units of the scene. */
-export const METRE = 0.088;
 export type StreetModels = Record<string, THREE.BufferGeometry>;
 let loading: Promise<StreetModels> | null = null;
-/** Models made by assets/blender/street.py. They are read once and stay for the life of the page. */
+/** Models made by assets/blender/street.py and shops.py. They are read once and stay for the life of the page. */
 export function streetModels(): Promise<StreetModels> {
-  return (loading ??= new GLTFLoader().loadAsync("/models/street.glb").then(({ scene }) => {
+  const loader = new GLTFLoader();
+  // Without the second file there are simply no shops
+  return (loading ??= Promise.all([loader.loadAsync("/models/street.glb"), loader.loadAsync("/models/shops.glb").catch(() => null)]).then((files) => {
     const out: StreetModels = {};
-    scene.traverse((o) => { if (o instanceof THREE.Mesh) { out[o.name] = o.geometry; (o.material as THREE.Material).dispose(); } });
+    for (const file of files) file?.scene.traverse((o) => { if (o instanceof THREE.Mesh) { out[o.name] = o.geometry; (o.material as THREE.Material).dispose(); } });
     return out;
   }).catch((e) => { loading = null; throw e; }));
 }
@@ -19,11 +19,11 @@ export function streetModels(): Promise<StreetModels> {
 export const streetTime = { value: 0 };
 /** What the two codes of the UV channel mean is written in assets/blender/street.py. */
 /** gloss: roughness of a shiny surface. Matt ones use a simpler light model. */
-function patched(key: string, gloss: number | null, vertex: { head: string; color: string; move?: string }, fragment: { head?: string; color?: string; glow: string }) {
+export function patched(key: string, gloss: number | null, vertex: { head: string; color: string; move?: string }, fragment: { head?: string; color?: string; glow: string }, own: Record<string, THREE.IUniform> = {}) {
   const m: THREE.Material = gloss === null ? new THREE.MeshLambertMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: gloss, metalness: 0.08 });
   m.customProgramCacheKey = () => "street-" + key;
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uNight: uniforms.uNight, uSky: uniforms.uSky, uStreet: streetTime });
+    Object.assign(shader.uniforms, { uNight: uniforms.uNight, uSky: uniforms.uSky, uStreet: streetTime, ...own });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute vec4 aState;\nvarying vec4 vState;\nvarying vec2 vCode;\n" + vertex.head)
       .replace("#include <color_vertex>", "vColor = vec4(1.0);\nvColor.rgb = color.rgb;\nvState = aState; vCode = uv;\n" + vertex.color)
@@ -57,13 +57,17 @@ export const personMaterial = () => patched("person", null,
         return tone > 0.7 || h < 0.3 ? vec3(0.02, 0.014, 0.011) : h < 0.58 ? vec3(0.07, 0.036, 0.018) : h < 0.78 ? vec3(0.17, 0.08, 0.03) : h < 0.93 ? vec3(0.46, 0.29, 0.12) : vec3(0.28, 0.07, 0.02);
       }`,
     color: `vColor.rgb *= uv.x < 0.1 ? vec3(1.0) : uv.x < 0.3 ? hair(aState.z) : uv.x < 0.5 ? instanceColor : uv.x < 0.8 ? aPants : mix(vec3(0.78, 0.52, 0.37), vec3(0.42, 0.24, 0.15), aState.z);`,
-    move: `if (uv.y > 0.1) {
+    // A step of 2 means sitting: the thighs lie, the shins hang, the hands are in front
+    move: `if (uv.y > 0.1 && uv.y < 0.6 && aState.y > 1.5) {
+      float hip = 0.88 * aState.w, thigh = 0.42 * aState.w, drop = max(0.0, hip - transformed.y), z = transformed.z, shin = step(thigh, drop);
+      transformed.y = mix(min(hip, transformed.y + drop) + z, hip - (drop - thigh), shin); transformed.z = min(drop, thigh) + z * shin;
+    } else if (uv.y > 0.1) {
       float arm = step(0.6, uv.y), side = (abs(uv.y - 0.25) < 0.1 || abs(uv.y - 0.75) < 0.1) ? 1.0 : -1.0;
-      float a = sin(aState.x) * side * aState.y * mix(0.5, 0.42, arm), pivot = mix(0.88, 1.4, arm) * aState.w;
+      float a = aState.y > 1.5 ? -0.8 : sin(aState.x) * side * aState.y * mix(0.5, 0.42, arm), pivot = mix(0.88, 1.4, arm) * aState.w;
       float y = transformed.y - pivot, z = transformed.z;
       transformed.y = pivot + y * cos(a) - z * sin(a); transformed.z = y * sin(a) + z * cos(a);
     }
-    transformed.y += abs(cos(aState.x)) * 0.03 * aState.y;`,
+    transformed.y += abs(cos(aState.x)) * 0.03 * aState.y * step(aState.y, 1.5);`,
   }, { glow: "totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.1;" });
 
 /** Detailed trees: moving crowns, leaves drawn by noise and small gaps at the outline. aState.x is the phase of the wind, 0 for bushes and stones. */
