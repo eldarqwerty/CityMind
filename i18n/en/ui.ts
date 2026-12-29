@@ -65,6 +65,7 @@ export const ui = {
   "settings.graphics": "Graphics",
   "settings.tier": "Current level: {tier}",
   "settings.fps": "{fps} frames per second",
+  "settings.touchpad": "Touchpad: two fingers sideways turn the camera, up and down or a pinch zoom, with Option (Alt) they tilt it.",
   "settings.view": "Map view",
   "settings.noWebgl": "WebGL 2 is unavailable in this browser, so the 2D map is used.",
   "settings.simulation": "Simulation",

@@ -67,6 +67,7 @@ export const ui: Record<keyof typeof source, string> = {
   "settings.graphics": "Графика",
   "settings.tier": "Сейчас: {tier}",
   "settings.fps": "{fps} кадров в секунду",
+  "settings.touchpad": "Тачпад: два пальца вбок поворачивают камеру, вверх и вниз или щипок меняют масштаб, с Option (Alt) камера наклоняется.",
   "settings.view": "Вид карты",
   "settings.noWebgl": "WebGL 2 недоступен в этом браузере, поэтому используется 2D-карта.",
   "settings.simulation": "Симуляция",

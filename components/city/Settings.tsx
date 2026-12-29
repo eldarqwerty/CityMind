@@ -51,6 +51,7 @@ export function SettingsPanel() {
         <Segmented<Quality> label={t("settings.graphics")} value={quality} onChange={(v) => set({ quality: v })} options={(["low", "medium", "high", "auto"] as const).map((v) => ({ value: v, label: t("quality." + v) }))} />
         {quality === "auto" ? <p className="text-xs text-muted">{t("settings.tier", { tier: t("quality." + tier) })}</p> : null}
         {webgl && view === "3d" ? <FrameRate /> : null}
+        {webgl && view === "3d" ? <p className="text-xs text-muted pointer-coarse:hidden">{t("settings.touchpad")}</p> : null}
         <Segmented label={t("settings.view")} value={webgl ? view : "2d"} onChange={(v) => set({ view: v })} options={[{ value: "3d", label: t("view.3d") }, { value: "2d", label: t("view.2d") }]} />
         {webgl ? null : <p className="text-xs text-warn">{t("settings.noWebgl")}</p>}
         <Segmented<Light> label={t("light.label")} value={light} onChange={(v) => set({ light: v })} options={(["day", "sunset", "night", "auto"] as const).map((v) => ({ value: v, label: t("light." + v) }))} />

@@ -5,6 +5,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import type { OrbitControls as Controls } from "three-stdlib";
 import { D, W } from "@/sim/layout";
+import { Gesture } from "@/lib/gesture";
 import { useUI } from "@/lib/ui";
 
 export type SceneMode = "landing" | "city" | "idle";
@@ -17,11 +18,13 @@ const TOP: Pose = { x: 0, z: 0, distance: 98, azimuth: 0, polar: 0.02 };
 const CLOSEST = 0.55;
 /** Close up the camera looks at people and cars, not at the asphalt under them. */
 const lift = (distance: number) => 0.1 * (1 - THREE.MathUtils.smoothstep(distance, 1, 5));
+const PINCH = 1.8, STEEPEST = 1.47;
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 export function Rig({ mode }: { mode: SceneMode }) {
   const controls = useRef<Controls>(null);
   const { camera, gl, size } = useThree();
+  const surface = useThree((s) => s.events.connected as HTMLElement | undefined) ?? gl.domElement;
   const flight = useRef<{ from: Pose; to: Pose; t: number; seconds: number } | null>(null);
   const keys = useRef(new Set<string>());
   const calm = useRef(false);
@@ -86,6 +89,42 @@ export function Rig({ mode }: { mode: SceneMode }) {
     return () => { el.removeEventListener("pointerdown", stop); el.removeEventListener("wheel", stop); };
   }, [gl]);
 
+  useEffect(() => {
+    if (mode !== "city") return;
+    const gesture = new Gesture();
+    const orbit = (turn: number, tilt: number) => { flight.current = null; const p = pose(); place({ ...p, azimuth: p.azimuth + turn, polar: THREE.MathUtils.clamp(p.polar + tilt, 0.02, STEEPEST) }); };
+    const wheel = (e: WheelEvent) => {
+      const c = controls.current;
+      if (!c) return;
+      // Also keeps a sideways swipe from leaving the page
+      e.preventDefault();
+      const { turn, tilt, zoom } = gesture.read(e as WheelEvent & { wheelDeltaY?: number });
+      if (zoom === 1) { e.stopPropagation(); if (turn || tilt) orbit(turn, tilt); return; }
+      // The controls zoom to the pointer by 0.95 to the power of this speed
+      c.zoomSpeed = Math.abs(Math.log(zoom) / Math.log(0.95));
+    };
+    const touch = () => { if (controls.current) controls.current.zoomSpeed = PINCH; };
+    surface.addEventListener("wheel", wheel, { capture: true, passive: false }); surface.addEventListener("pointerdown", touch, true);
+    // Safari on a Mac has its own events for a pinch and for two turning fingers
+    type Twist = UIEvent & { scale: number; rotation: number; clientX: number; clientY: number };
+    let scale = 1, rotation = 0;
+    const begin = (e: Event) => { e.preventDefault(); scale = 1; rotation = 0; };
+    const change = (e: Event) => {
+      e.preventDefault();
+      const t = e as Twist, by = t.scale / scale, angle = THREE.MathUtils.degToRad(t.rotation - rotation);
+      scale = t.scale; rotation = t.rotation;
+      if (angle) orbit(angle, 0);
+      if (by > 0 && by !== 1) gl.domElement.dispatchEvent(new WheelEvent("wheel", { deltaY: -Math.log(by) * 100, ctrlKey: true, clientX: t.clientX, clientY: t.clientY, bubbles: true, cancelable: true }));
+    };
+    const mac = navigator.maxTouchPoints === 0;
+    if (mac) { surface.addEventListener("gesturestart", begin); surface.addEventListener("gesturechange", change); }
+    return () => {
+      surface.removeEventListener("wheel", wheel, true); surface.removeEventListener("pointerdown", touch, true);
+      surface.removeEventListener("gesturestart", begin); surface.removeEventListener("gesturechange", change);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, surface, gl]);
+
   useFrame((_, raw) => {
     const dt = Math.min(raw, 0.05), c = controls.current;
     if (!c) return;
@@ -125,7 +164,7 @@ export function Rig({ mode }: { mode: SceneMode }) {
 
   return (
     <OrbitControls
-      ref={controls} enabled={mode === "city"} enableDamping dampingFactor={0.12} zoomToCursor zoomSpeed={1.8} minDistance={CLOSEST} maxDistance={150} maxPolarAngle={1.47} screenSpacePanning={false}
+      ref={controls} enabled={mode === "city"} enableDamping dampingFactor={0.12} zoomToCursor zoomSpeed={PINCH} minDistance={CLOSEST} maxDistance={150} maxPolarAngle={STEEPEST} screenSpacePanning={false}
       mouseButtons={{ LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }} touches={{ ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }}
     />
   );
