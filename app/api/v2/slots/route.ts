@@ -4,8 +4,8 @@ import { body, handle, json, Refusal, session } from "@/server/http";
 export const dynamic = "force-dynamic";
 const id = z.string().regex(/^[a-f0-9-]{8}$/);
 export const GET = handle(async (req) => {
-  const { owner, store, cookie } = session(req);
-  return json({ slots: await store.slots(owner) }, 200, cookie);
+  const { owner, store } = session(req);
+  return json({ slots: await store.slots(owner) });
 });
 export const POST = handle(async (req) => {
   const input = await body(req, z.discriminatedUnion("action", [

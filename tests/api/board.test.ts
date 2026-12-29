@@ -100,6 +100,14 @@ describe("table of mayors", () => {
   });
 });
 
+describe("a new visitor", () => {
+  it("gets a session only with the city, not with a list", async () => {
+    const { GET: COUNCIL } = await import("@/app/api/v2/council/route"), { GET: SLOTS } = await import("@/app/api/v2/slots/route");
+    for (const list of [TOP, COUNCIL, SLOTS]) { const r = await list(new Request("http://localhost/api")); expect(r.status).toBe(200); expect(r.headers.get("set-cookie")).toBeNull(); }
+    expect((await CITY(new Request("http://localhost/api"))).headers.get("set-cookie")).toMatch(/^cm_sid=/);
+  });
+});
+
 describe("link to a city", () => {
   it("shows a copy that does not change and is the same for the same city", async () => {
     await call(CITY);

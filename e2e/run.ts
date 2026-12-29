@@ -191,6 +191,17 @@ async function mayor(browser: Browser) {
 }
 
 async function council(browser: Browser) {
+  for (const path of ["/council", "/mayors"]) {
+    const context = await browser.newContext(), first = await context.newPage(), given: Promise<string | null>[] = [];
+    if (process.env.E2E_SHARE) await context.request.get(`${url}/?_vercel_share=${process.env.E2E_SHARE}`);
+    first.on("response", (r) => { if (r.url().includes("/api/v2/")) given.push(r.headerValue("set-cookie")); });
+    const list = first.waitForResponse((r) => r.url().endsWith("/api/v2" + (path === "/council" ? path : "/board"))), own = first.waitForResponse((r) => r.url().endsWith("/api/v2/city"));
+    await Promise.all([first.goto(url + path), list, own]);
+    const sessions = (await Promise.all(given)).filter((v) => v?.includes("cm_sid")).length;
+    assert.equal(sessions, 1, `${path} gives a new visitor ${sessions} sessions`);
+    await context.close();
+  }
+  ok("a new visitor gets one session on every page");
   const page = await open(browser, "/council", { name: "council" });
   await page.getByRole("textbox").first().fill("I have $50 million. How can I reduce unemployment without increasing air pollution?");
   await page.getByRole("button", { name: "Send" }).click();

@@ -7,8 +7,8 @@ export const dynamic = "force-dynamic";
 /** Letters, digits and a few signs: no addresses, no markup. */
 const name = z.string().trim().regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _'’-]{1,23}$/u);
 export const GET = handle(async (req) => {
-  const { owner, cookie } = session(req);
-  return json({ rows: await board(openKV()).top(owner) }, 200, cookie);
+  // Lists never start a session: two first answers with different cookies would split a new visitor in two
+  return json({ rows: await board(openKV()).top(session(req).owner) });
 });
 /** The browser sends only a name. The city, the moves and the points come from the server. */
 export const POST = handle(async (req) => {

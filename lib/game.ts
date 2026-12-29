@@ -171,6 +171,8 @@ export const useGame = create<Game>()((set, get) => {
     },
     setSpeed: (speed) => set((s) => (s.visiting ? {} : { speed })),
     settle: async () => {
+      // The first answer about the city also brings the cookie of a new visitor
+      await booting;
       for (let i = 0; i < 80 && (queue.length || forked || sending) && get().status !== "offline"; i++) { if (sending) await new Promise((r) => setTimeout(r, 100)); else await flush(); }
       return get().status === "saved" && !queue.length && !forked;
     },

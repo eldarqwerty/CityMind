@@ -34,4 +34,4 @@ export const POST = handle(async (req) => {
   if (!events) throw new Refusal(409, "finished");
   return stream(events, cookie);
 });
-export const GET = handle(async (req) => { const { owner, cookie } = session(req); return json({ reports: await reports(openKV(), owner) }, 200, cookie); });
+export const GET = handle(async (req) => { return json({ reports: await reports(openKV(), session(req).owner) }); });
