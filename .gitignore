@@ -12,3 +12,5 @@ screenshots/
 next-env.d.ts
 *.tsbuildinfo
 public/vendor/
+
+__pycache__/
