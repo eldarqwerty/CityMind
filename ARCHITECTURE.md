@@ -28,7 +28,7 @@ flowchart LR
 | `components/scene/street/` | Улицы: `network.ts` — перекрёстки, светофоры и движение машин, `walkers.ts` — пешеходы, `models.ts` — модели и шейдеры, `Street.tsx` — отрисовка. Первые два файла не зависят от three.js и проверяются в `tests/sim/street.test.ts` |
 | `components/scene/nature/` | Природа: `land.ts` — песок, свободная земля, вода и катера, `trees.ts` — виды деревьев и их простые формы для дальнего плана, `noise.ts` — общий шум. Проверяется в `tests/sim/nature.test.ts` |
 | `assets/blender/` | Скрипты Blender. `street.py` создаёт `public/models/street.glb` из машин, людей (`people.py`) и деревьев (`trees.py`), `kit.py` — общие формы, `pack.py` сжимает файл, `renders.py` — снимки моделей и файл `.blend` |
-| `lib/` | Состояние браузера, очередь команд, worker лаборатории, импорт данных, облако |
+| `lib/` | Состояние браузера, автоматическое качество 3D (`pace.ts`), очередь команд, worker лаборатории, импорт данных, облако |
 | `i18n/` | Словари en, ru, kk. Типы не дают пропустить ключ |
 | `research/` | Сравнение советников и его результаты |
 
