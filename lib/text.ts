@@ -13,6 +13,7 @@ export function newsText(n: News, t: T, f: Formats) {
   return t("news." + n.key, {
     ...p, ...(p.kind ? { kind: t("kind." + p.kind) } : {}), ...(p.district !== undefined ? { district: districtName(t, p.district) } : {}),
     ...(p.policy ? { policy: t("policy." + p.policy) } : {}), ...(p.value ? { value: f.int(Number(p.value)) } : {}),
+    ...(p.reward !== undefined ? { reward: f.money(Number(p.reward)) } : {}), ...(p.votes !== undefined ? { votes: f.percent(Number(p.votes)) } : {}),
   });
 }
 export function decisionText(d: Decision, t: T, f: Formats) {

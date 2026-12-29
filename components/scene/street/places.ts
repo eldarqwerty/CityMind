@@ -1,4 +1,5 @@
-import { at, Cell, D, W, type Layout } from "@/sim/layout";
+import { isBusiness, type Business, type Kind } from "@/sim/catalog";
+import { at, Cell, D, W, type Layout, type Rect } from "@/sim/layout";
 import { hash01 } from "@/sim/rng";
 import type { Network } from "./network";
 
@@ -6,8 +7,8 @@ import type { Network } from "./network";
 export const METRE = 0.088;
 
 /**
- * Small businesses on vacant lots beside the streets. Like the traffic they are only a picture: the simulation does not know them,
- * and a lot is free for the player. Coordinates inside a lot are metres of assets/blender/shops.py: x along the street, the front looks along -y.
+ * Small businesses beside the streets. Those of the map are only a picture like the traffic: they belong to the economy the city starts with,
+ * and their lots are free for the player. Those of the player are objects of the simulation (playerPlaces). Coordinates inside a lot are metres of assets/blender/shops.py: x along the street, the front looks along -y.
  */
 export type PlaceKind = "wash" | "fuel" | "burger" | "shops";
 /** Where the sign and the window lie on public/models/signs.webp, colour of the awning, name of the things in front of the shop. */
@@ -80,6 +81,59 @@ export function along(w: Way, d: number) {
   return { x: w.x[i - 1] + (w.x[i] - w.x[i - 1]) * t, z: w.z[i - 1] + (w.z[i] - w.z[i - 1]) * t, dx: ax / n, dz: az / n };
 }
 
+/** The way of the cars through a lot beside its street. */
+function drivable(p: Place, net: Network) {
+  const link = net.links[p.link], kind = p.kind, side = link.lanes.at(-1)!, c = net.crossings[link.from], lane = -1.5 / METRE - ((link.dx ? c.hz : c.hx) - side) / METRE;
+  const around = (middle: [number, number][]): [number, number][] => [[JOIN, lane], [DRIVE, lane], ...middle, [-DRIVE, lane], [-JOIN, lane]];
+  if (kind === "wash") p.ways = [way(p, around([[DRIVE, 5], [-DRIVE, 5]]), [[DRIVE, 0.4, 2.5]], [[8, 5], [-6.5, 5]])];
+  else if (kind === "fuel") p.ways = [-5, 2.5].map((y) => way(p, around([[DRIVE, y], [-DRIVE, y]]), [[-3, y, 7], [3, y, 7]], null));
+  else p.ways = [way(p, around([[DRIVE, 11.5], [-9.6, 11.5], [-9.6, -4], [-DRIVE, -10]]), [[DRIVE, -2.6, 2.5], [-9.6, 3.4, 3.5]], null)];
+  p.room = kind === "fuel" ? 2 : 3;
+  if (kind === "fuel") { const [w] = p.ways, bend = 4.5 * METRE; p.split = w.stops[1].d - bend; p.merge = w.length - w.stops[0].d - bend; }
+  const gate = (x: number): Gate => { const [gx, gz] = spotOf(p, x, -1.5 / METRE - 0.74); return { x: gx, z: gz, closed: false, busy: false }; };
+  p.gates = [gate(DRIVE), gate(-DRIVE)];
+  if (kind === "burger") p.doors = [door(p, 1.4, -2.7, 1.5)];
+}
+/** Three shops of different brands. */
+function row(p: Place, n: number) {
+  const first = Math.floor(hash01(p.seed, 3) * BRANDS.length);
+  p.shops = [-11.36, 0, 11.36].map((x, i) => ({ x, brand: (first + i * 3 + n) % BRANDS.length, model: Math.floor((hash01(p.seed, 4) * 3 + i) % 3) }));
+  p.doors = p.shops.map((s) => door(p, s.x + 3.45, -3, 1));
+}
+const blank = (kind: PlaceKind, at: Pick<Place, "x" | "z" | "dx" | "dz" | "cells" | "link" | "district">, s: number): Place => ({
+  id: kind + at.cells[0] + "-" + at.link, kind, cells: at.cells, district: at.district, x: at.x, z: at.z, dx: at.dx, dz: at.dz, link: at.link,
+  sIn: s - JOIN * METRE, sOut: s + JOIN * METRE, line: s + 9.4 * METRE, ways: [], room: 0, split: 0, merge: 0, gates: null, shops: [], doors: [], seed: at.cells[0],
+});
+
+export const PLACE_OF: Record<Business, PlaceKind> = { shops: "shops", diner: "burger", fuel: "fuel", carwash: "wash" };
+type Built = Pick<Rect, "x" | "z" | "w" | "d"> & { kind?: Kind; rot?: number; progress?: number; disabled?: boolean; district?: number };
+/**
+ * Finished businesses of the player. Cars come in when the whole front lies on the right side of a street and no other driveway is too near,
+ * otherwise only the building is shown. A closed business has no visitors.
+ */
+export function playerPlaces(net: Network, built: Built[], others: Place[]): Place[] {
+  const out: Place[] = [];
+  for (const b of built) {
+    if (!b.kind || !isBusiness(b.kind) || (b.progress ?? 1) < 1) continue;
+    const a = ((b.rot ?? 0) * Math.PI) / 2, dx = Math.round(Math.sin(a)), dz = Math.round(Math.cos(a)), x = b.x + b.w / 2 - W / 2, z = b.z + b.d / 2 - D / 2, deep = dx ? b.w : b.d, kind = PLACE_OF[b.kind], cells: number[] = [];
+    for (let cz = b.z; cz < b.z + b.d; cz++) for (let cx = b.x; cx < b.x + b.w; cx++) cells.push(at(cx, cz));
+    let s = 0;
+    const link = net.links.findIndex((l) => {
+      if (l.dx !== -dz || l.dz !== dx) return false;
+      const c = net.crossings[l.from], half = l.dx ? c.hz : c.hx;
+      s = (x - l.x) * l.dx + (z - l.z) * l.dz;
+      return Math.abs((x - l.x) * -l.dz + (z - l.z) * l.dx - half - deep / 2) < 0.1 && s > 2.3 && s < l.length - 2.3;
+    });
+    const p = blank(kind, { x, z, dx, dz, cells, link, district: b.district ?? 0 }, s);
+    // The state of the shop is a part of the name, so opening and closing is noticed
+    p.id = `own-${p.id}-${b.rot ?? 0}${b.disabled ? "-closed" : ""}`;
+    if (kind === "shops") { row(p, b.x); if (b.disabled) p.doors = []; }
+    else if (link >= 0 && !b.disabled && [...others, ...out].every((o) => !o.ways.length || o.link !== link || Math.abs(o.sIn - p.sIn) > 4.2)) drivable(p, net);
+    out.push(p);
+  }
+  return out;
+}
+
 const cache = new WeakMap<Layout, Place[]>();
 /** The same city always has the same businesses. */
 export function placesOf(layout: Layout, net: Network): Place[] {
@@ -105,7 +159,7 @@ export function placesOf(layout: Layout, net: Network): Place[] {
   const out: Place[] = [], far = (l: { x: number; z: number }, d: number, only?: PlaceKind) => out.every((p) => (only && p.kind !== only) || Math.hypot(p.x - l.x, p.z - l.z) >= d);
   const take = (l: ReturnType<typeof lots>[number], kind: PlaceKind): Place => {
     l.cells.forEach((q) => busy.add(q));
-    const place: Place = { id: kind + l.cells[0] + "-" + l.link, kind, cells: l.cells, district: l.district, x: l.x, z: l.z, dx: l.dx, dz: l.dz, link: l.link, sIn: l.s - JOIN * METRE, sOut: l.s + JOIN * METRE, line: l.s + 9.4 * METRE, ways: [], room: 0, split: 0, merge: 0, gates: null, shops: [], doors: [], seed: l.cells[0] };
+    const place = blank(kind, l, l.s);
     out.push(place);
     return place;
   };
@@ -114,23 +168,12 @@ export function placesOf(layout: Layout, net: Network): Place[] {
     const fits = (q: (typeof drives)[number], apart: number) => q.cells.every((c) => !busy.has(c)) && far(q, 9) && far(q, apart, kind);
     const l = drives.find((q) => q.order < 1 && fits(q, 24) && out.every((p) => p.district !== q.district)) ?? drives.find((q) => q.order < 1 && fits(q, 16)) ?? drives.find((q) => fits(q, 24));
     if (!l) continue;
-    const p = take(l, kind), link = net.links[p.link], side = link.lanes.at(-1)!, c = net.crossings[link.from], lane = -1.5 / METRE - ((link.dx ? c.hz : c.hx) - side) / METRE;
-    const around = (middle: [number, number][]): [number, number][] => [[JOIN, lane], [DRIVE, lane], ...middle, [-DRIVE, lane], [-JOIN, lane]];
-    if (kind === "wash") p.ways = [way(p, around([[DRIVE, 5], [-DRIVE, 5]]), [[DRIVE, 0.4, 2.5]], [[8, 5], [-6.5, 5]])];
-    else if (kind === "fuel") p.ways = [-5, 2.5].map((y) => way(p, around([[DRIVE, y], [-DRIVE, y]]), [[-3, y, 7], [3, y, 7]], null));
-    else p.ways = [way(p, around([[DRIVE, 11.5], [-9.6, 11.5], [-9.6, -4], [-DRIVE, -10]]), [[DRIVE, -2.6, 2.5], [-9.6, 3.4, 3.5]], null)];
-    p.room = kind === "fuel" ? 2 : 3;
-    if (kind === "fuel") { const [w] = p.ways, bend = 4.5 * METRE; p.split = w.stops[1].d - bend; p.merge = w.length - w.stops[0].d - bend; }
-    const gate = (x: number): Gate => { const [gx, gz] = spotOf(p, x, -1.5 / METRE - 0.74); return { x: gx, z: gz, closed: false, busy: false }; };
-    p.gates = [gate(DRIVE), gate(-DRIVE)];
-    if (kind === "burger") p.doors = [door(p, 1.4, -2.7, 1.5)];
+    drivable(take(l, kind), net);
   }
   for (const q of lots(2)) {
     if (out.filter((p) => p.kind === "shops").length >= 9) break;
     if (q.cells.some((c) => busy.has(c)) || !far(q, 7) || out.filter((p) => p.district === q.district).length > 2) continue;
-    const p = take(q, "shops"), n = out.length, first = Math.floor(hash01(p.seed, 3) * BRANDS.length);
-    p.shops = [-11.36, 0, 11.36].map((x, i) => ({ x, brand: (first + i * 3 + n) % BRANDS.length, model: Math.floor((hash01(p.seed, 4) * 3 + i) % 3) }));
-    p.doors = p.shops.map((s) => door(p, s.x + 3.45, -3, 1));
+    row(take(q, "shops"), out.length);
   }
   cache.set(layout, out);
   return out;

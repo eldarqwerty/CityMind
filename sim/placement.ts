@@ -1,4 +1,4 @@
-import { CATALOG, demolishCost, MAX_LEVEL, MAX_ROAD, upgradeCost, type Kind } from "./catalog";
+import { CATALOG, demolishCost, isBusiness, MAX_LEVEL, MAX_ROAD, upgradeCost, type Kind } from "./catalog";
 import { at, Cell, getLayout, inside, type Building } from "./layout";
 import type { CityState, ErrorCode, Placed } from "./types";
 
@@ -62,6 +62,32 @@ export function checkRect(state: Site & { cash: number }, r: { x: number; z: num
   if (state.cash < cost) errors.add("funds");
   if (kind === "road" && !(Math.min(r.w, r.d) === 1 && Math.max(r.w, r.d) <= MAX_ROAD)) errors.add("roadShape");
   return { errors: [...errors], bad, cost };
+}
+/** Cells of the street in front of an object. The front of rotation 0 looks towards larger z. */
+export function frontage(state: Site, r: { x: number; z: number; w: number; d: number }, rot: number) {
+  const { cells } = getLayout(state.seed), { roads } = occupancy(state), road = (x: number, z: number) => inside(x, z) && (cells[at(x, z)] === Cell.Road || roads.has(at(x, z)));
+  let n = 0;
+  if (rot % 2) { const x = rot === 1 ? r.x + r.w : r.x - 1; for (let z = r.z; z < r.z + r.d; z++) if (road(x, z)) n++; }
+  else { const z = rot === 0 ? r.z + r.d : r.z - 1; for (let x = r.x; x < r.x + r.w; x++) if (road(x, z)) n++; }
+  return n;
+}
+/** A driveway that opens straight into a crossroads: a street leads away from the middle of the front. */
+export function onCrossing(state: Site, r: { x: number; z: number; w: number; d: number }, rot: number) {
+  const { cells } = getLayout(state.seed), { roads } = occupancy(state), road = (x: number, z: number) => inside(x, z) && (cells[at(x, z)] === Cell.Road || roads.has(at(x, z)));
+  const deep = (x: number, z: number, dx: number, dz: number) => [0, 1, 2, 3, 4].every((k) => road(x + dx * k, z + dz * k));
+  for (let k = 0; k < (rot % 2 ? r.d : r.w); k++)
+    if (rot % 2 ? deep(rot === 1 ? r.x + r.w : r.x - 1, r.z + k, rot === 1 ? 1 : -1, 0) : deep(r.x + k, rot === 0 ? r.z + r.d : r.z - 1, 0, rot === 0 ? 1 : -1)) return true;
+  return false;
+}
+/** Turns a business towards the street. With several streets around, the wish of the player decides. */
+export function facing(state: Site & { cash: number }, kind: Exclude<Kind, "road">, cell: { x: number; z: number }, wish: number) {
+  if (!isBusiness(kind)) return wish;
+  let best = wish, top = -1;
+  for (let i = 0; i < 4; i++) {
+    const rot = (wish + i) % 4, o = originFor(kind, cell, rot), n = frontage(state, { ...o, ...footprint(kind, rot) }, rot) + (checkBuild(state, kind, o.x, o.z, rot).bad.length ? 0 : 10);
+    if (n > top) { top = n; best = rot; }
+  }
+  return best;
 }
 export const checkBuild = (state: Site & { cash: number }, kind: Exclude<Kind, "road">, x: number, z: number, rot: number) =>
   checkRect(state, { x, z, ...footprint(kind, rot) }, CATALOG[kind].cost, kind);

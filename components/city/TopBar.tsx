@@ -7,10 +7,12 @@ import { useGame, type Speed } from "@/lib/game";
 import { LOCALE_NAME, LOCALES, useLocale, useT } from "@/lib/i18n";
 import { newsText } from "@/lib/text";
 import { useUI } from "@/lib/ui";
+import { poll } from "@/sim/term";
 import { quarter, yearly } from "@/lib/view";
 import { cn, IconButton, Logo } from "../ui";
 import { Menu, MenuItem } from "../ui/Menu";
 import { Account } from "./Account";
+import { ShareButton } from "./ShareButton";
 
 const JUMPS = [1, 3, 12, 60, 120, 240];
 function Figure({ label, value, note, tone, onClick }: { label: string; value: string; note?: string; tone?: "good" | "bad"; onClick: () => void }) {
@@ -62,6 +64,15 @@ export function Clock() {
     </div>
   );
 }
+/** Months to the election and what the voters would say today. */
+function Election() {
+  const state = useGame((s) => s.state)!, set = useUI((s) => s.set);
+  const { t, f } = useT();
+  const m = state.mayor;
+  if (!m || m.status === "retired") return null;
+  const now = m.status === "office" ? poll(state, m) : null, votes = now?.votes ?? m.results.at(-1)!.votes;
+  return <Figure label={now ? t("top.election", { months: now.left }) : t("top.voted")} value={f.percent(votes)} tone={votes >= 50 ? "good" : "bad"} note={now ? t("top.poll") : undefined} onClick={() => set({ section: "mayor" })} />;
+}
 export function TopBar() {
   const state = useGame((s) => s.state)!;
   const set = useUI((s) => s.set);
@@ -73,6 +84,7 @@ export function TopBar() {
       <div className="flex min-h-[52px] items-center gap-x-3 px-3 max-md:flex-wrap max-md:py-1">
         <Link href="/" className="flex items-center gap-2 rounded-sm"><Logo /><span className="sr-only">{t("ui.home")}</span><span className="max-w-36 truncate text-[15px] font-semibold max-lg:hidden">{state.name}</span></Link>
         <div className="scroll flex min-w-0 items-center gap-1 [scrollbar-width:none] max-md:order-last max-md:w-full md:mx-auto lg:gap-4" tabIndex={0} role="group" aria-label={t("top.metrics")}>
+          <Election />
           <Figure label={t("row.cash")} value={f.money(state.cash)} onClick={() => set({ section: "economy" })} />
           <Figure label={t("top.quarter")} value={f.moneyDelta(q)} tone={q < 0 ? "bad" : "good"} onClick={() => set({ section: "economy" })} />
           <Figure label={t("row.population")} value={f.int(metric(state, "population"))} note={state.month ? f.delta(growth / 1000) + "K" : undefined} onClick={() => set({ section: "population" })} />
@@ -85,6 +97,7 @@ export function TopBar() {
             {() => <ol className="scroll max-h-[60svh] divide-y">{state.news.slice(0, 20).map((n, i) => <li key={i} className="px-3.5 py-2.5 text-[13px]"><span className="num block text-xs text-muted">{f.date(n.month)}</span><span className={n.tone === "bad" ? "text-[#fca5a5]" : undefined}>{newsText(n, t, f)}</span></li>)}</ol>}
           </Menu>
           <SaveState />
+          <div className="max-sm:hidden"><ShareButton icon /></div>
           <div className="max-sm:hidden"><AccountMenu /></div>
           <div className="max-sm:hidden"><LanguageMenu /></div>
           <div className="max-md:hidden"><IconButton label={t("ui.hideAll")} aria-keyshortcuts="H" onClick={() => set({ chrome: false })}><Maximize2 size={16} /></IconButton></div>

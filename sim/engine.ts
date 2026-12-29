@@ -1,10 +1,11 @@
-import { CATALOG, demolishCost, levelFactor, upgradeCost, type Kind, type Sector } from "./catalog";
+import { CATALOG, demolishCost, isBusiness, levelFactor, upgradeCost, type Business, type Kind, type Sector } from "./catalog";
 import { CONFIG, FUND_LIMITS, TAX_LIMITS, type Config } from "./config";
 import { EVENT, eventEffects, rollEvents } from "./events";
 import { DEFAULT_SEED, DISTRICT_IDS, getLayout, type DistrictId } from "./layout";
 import { canUpgrade, checkBuild, checkRect, footprint, objects, roadCost, upgradeMonths, type CityObject } from "./placement";
 import { neutral, POLICIES, POLICY, policyEffects, unmet, type FullEffects } from "./policies";
 import { hash01 } from "./rng";
+import { civic, takeOffice } from "./term";
 import {
   col, FUNDS, ROW, TAXES, type CityState, type Command, type Decision, type DistrictState, type Ledger, type News, type Result, type Row,
 } from "./types";
@@ -27,7 +28,7 @@ const PROFILE: Record<DistrictId, { wealth: number; central: number }> = {
 interface Facility { capacity: number; x: number; z: number; radius: number; district: number }
 interface Inputs {
   housing: number[]; jobs: number[][]; energy: number; supply: number; solar: number; plantShare: number; upkeep: number;
-  parks: number[]; health: Facility[]; schools: Facility[]; university: number; safety: Facility[]; transit: Facility[]; recycling: Facility[];
+  parks: number[]; health: Facility[]; schools: Facility[]; university: number; safety: Facility[]; trips: number[]; shops: { district: number; kind: Business; size: number }[]; transit: Facility[]; recycling: Facility[];
   sources: { x: number; z: number; value: number }[]; roads: number[]; newRoads: number;
 }
 type Need = "housing" | "jobs" | "health" | "schools" | "safety" | "transit";
@@ -38,7 +39,7 @@ function raw(list: CityObject[], seed: number, scale: Base["scale"] | null, cont
   const zero = () => Array<number>(N).fill(0);
   const v: Inputs = {
     housing: zero(), jobs: SECTORS.map(zero), energy: 0, supply: contract, solar: 0, plantShare: 0, upkeep: 0, parks: zero(), health: [], schools: [],
-    university: 0, safety: [], transit: [], recycling: [], sources: [], roads: layout.districts.map((d) => d.roads), newRoads: 0,
+    university: 0, trips: zero(), shops: [], safety: [], transit: [], recycling: [], sources: [], roads: layout.districts.map((d) => d.roads), newRoads: 0,
   };
   for (const o of list) {
     const spec = CATALOG[o.kind], d = o.district;
@@ -55,6 +56,7 @@ function raw(list: CityObject[], seed: number, scale: Base["scale"] | null, cont
     else if (spec.energy < 0) { v.supply -= spec.energy * f; v.plantShare++; }
     const at = { x: o.x + o.w / 2, z: o.z + o.d / 2 };
     const site = (need: Need): Facility => ({ ...at, district: d, radius: spec.radius * Math.sqrt(f), capacity: spec.capacity * k(need) });
+    if (isBusiness(o.kind)) { v.shops.push({ district: d, kind: o.kind, size: f }); v.trips[d] += spec.trips * f; }
     if (o.kind === "clinic" || o.kind === "hospital") v.health.push(site("health"));
     else if (o.kind === "school") v.schools.push(site("schools"));
     else if (o.kind === "university") v.university += f;
@@ -184,7 +186,7 @@ function transition(prev: CityState, cfg: Config, mode: Mode): CityState {
   const transitLevel = clamp(level("transit") ** el, 0.2, 1.4) * (1 + fx.transitCapacity);
   const coverage = seats.map((x) => 100 * (1 - Math.exp(-2.1 * x * transitLevel)));
   const transitShare = coverage.map((c) => clamp(cfg.transport.transitBase * 0.5 + (cfg.transport.transitMax * c) / 100, 0, 0.75));
-  const trips = old.map((_, d) => (pop[d] * 0.55 + jobs[d] * 0.85) * cfg.transport.trips * (1 + fx.trips));
+  const trips = old.map((_, d) => ((pop[d] * 0.55 + jobs[d] * 0.85) * cfg.transport.trips + v.trips[d]) * (1 + fx.trips));
   const cars = trips.map((t, d) => t * Math.max(0.08, 1 - transitShare[d] - cfg.transport.walk));
   const induced = 1 + cfg.transport.induced * (v.newRoads / (sum(v.roads) || 1));
   const capacity = v.roads.map((r, d) => r * cfg.transport.carsPerRoadCell * (0.55 + (0.45 * infra[d]) / 72) * (1 + fx.roadCapacity));
@@ -231,6 +233,12 @@ function transition(prev: CityState, cfg: Config, mode: Mode): CityState {
   const occAvg = P / sum(homes);
   const affordable = occupancy.map((q) => clamp(100 - 330 * Math.max(0, 0.6 * q + 0.4 * occAvg - 0.78) + 100 * cfg.housing.subsidy * (1 - Math.exp(-level("housing"))) + fx.affordability));
 
+  // Small businesses share the customers of their district: the third petrol station earns less than the first
+  const buyers = pop.map((p, d) => p + 0.5 * jobs[d]);
+  const turnover = (kind: Business, d: number) => { const places = sum(v.shops.filter((q) => q.kind === kind && q.district === d).map((q) => q.size)); return places ? Math.min(1, buyers[d] / (places * CATALOG[kind].need)) : 0; };
+  const trade = sum(v.shops.map((q) => CATALOG[q.kind].income * q.size * turnover(q.kind, q.district)));
+  const nearby = old.map((_, d) => Math.min(1, sum(v.shops.filter((q) => q.district === d && (q.kind === "shops" || q.kind === "diner")).map((q) => q.size * CATALOG[q.kind].need)) / Math.max(1, 2 * buyers[d])));
+
   // Household income, land value and satisfaction
   const wages = gdp * cfg.tax.wageShare;
   const wealth = DISTRICT_IDS.map((id) => PROFILE[id].wealth);
@@ -243,7 +251,7 @@ function transition(prev: CityState, cfg: Config, mode: Mode): CityState {
     const lack = clamp(unemployment * (1.25 - 0.25 * Math.min(2, nearJobs[i] / jobsAvg)), 0, 95);
     const income = ((wages * 1000) / P) * (wealth[i] / wealthAvg) * (1 + (unemployment - lack) / 100);
     const score = w.employment * clamp(104 - 4.2 * lack) + w.healthcare * health[i] + w.education * school[i] + w.air * (100 - pollution[i]) + w.traffic * (100 - traffic[i])
-      + w.housing * affordable[i] + w.safety * safety[i] + w.green * green[i] + w.infrastructure * infra[i] - taxPain + fx.satisfaction - 14 * shortage - 0.02 * noise[i] + 1.5;
+      + w.housing * affordable[i] + w.safety * safety[i] + w.green * green[i] + w.infrastructure * infra[i] + cfg.trade.comfort * nearby[i] - taxPain + fx.satisfaction - 14 * shortage - 0.02 * noise[i] + 1.5;
     const satisfaction = mode.warm ? clamp(score) : clamp(d.satisfaction + (clamp(score) - d.satisfaction) * cfg.satisfaction.speed);
     const land = 100 * PROFILE[DISTRICT_IDS[i]].central * (0.5 + satisfaction / 120) * (1.12 - pollution[i] / 260) * (0.8 + infra[i] / 360) * (0.55 + 0.45 * Math.min(1.1, occupancy[i])) * (1 + coverage[i] / 900) * (1 + fx.landValue);
     // Private developers answer to scarce housing and scarce labour
@@ -282,6 +290,7 @@ function transition(prev: CityState, cfg: Config, mode: Mode): CityState {
     incomeTax: r4((wages / 12) * avoid(rate("income"))), businessTax: r4(((gdp * t.profitShare) / 12) * avoid(rate("business")) * (0.7 + 0.3 * confidence)),
     propertyTax: r4((propertyValue * rate("property")) / 12),
     other: r4((P * t.feesPerCapita + sum(trips.map((x, d) => x * transitShare[d])) * t.farePerTrip) * (1 + fx.fees)),
+    trade: r4(trade * wageLevel * (0.55 + 0.45 * confidence) * (1 + 0.5 * fx.fees)),
     services: r4(spend.services), upkeep: r4(v.upkeep * wageLevel), policies: r4(spend.policies * wageLevel), administration: r4(cfg.spending.administration * scaleP * wageLevel),
     energyImport: r4(imported * cfg.spending.energyImport), interest: r4(prev.cash < 0 ? (-prev.cash * cfg.spending.interest) / 12 : 0),
     capital: r4(prev.open.capital), emergency: r4(prev.open.emergency),
@@ -296,7 +305,7 @@ function transition(prev: CityState, cfg: Config, mode: Mode): CityState {
   }
   let drawn = 0;
   const draft: CityState = { ...s, events, districts };
-  const revenue = r4(ledger.incomeTax + ledger.businessTax + ledger.propertyTax + ledger.other);
+  const revenue = r4(ledger.incomeTax + ledger.businessTax + ledger.propertyTax + ledger.other + ledger.trade);
   const operating = r4(ledger.services + ledger.upkeep + ledger.policies + ledger.administration + ledger.energyImport + ledger.interest);
   const airAvg = 100 - sum(pollution.map((x, d) => x * pop[d])) / P;
   const makeRow = (cash: number, emergency: number): Row => {
@@ -360,12 +369,12 @@ export function createCity(seed = DEFAULT_SEED, name = "Novaterra", cfg: Config 
     noise: 40, transit: 60, safety: 75, green: 50, jobs: 0, growthHousing: 1, growthJobs: 1,
   };
   let s: CityState = {
-    schema: 2, name, seed, month: 0, cash: cfg.start.cash,
+    schema: 3, name, seed, month: 0, cash: cfg.start.cash,
     taxes: Object.fromEntries(TAXES.map((k) => [k, TAX_LIMITS[k].start])) as CityState["taxes"],
     funds: Object.fromEntries(FUNDS.map((k) => [k, FUND_LIMITS[k].start])) as CityState["funds"],
     policies: [], placed: [], mods: {}, districts: homes.map((h) => ({ ...start, population: r4((cfg.start.population * h) / total) })),
     macro: { skill: 1, lag1: 1, lag2: 1, confidence: 1, renewable: 48, productivity: 1 },
-    events: [], news: [], decisions: [], open: { capital: 0, emergency: 0 }, ledger: {} as Ledger, history: [], nextId: 1,
+    events: [], mayor: null, requests: [], news: [], decisions: [], open: { capital: 0, emergency: 0 }, ledger: {} as Ledger, history: [], nextId: 1,
   };
   // The first months only settle the coupled indicators. Money and population do not change.
   for (let i = 0; i < 30; i++) s = { ...transition(s, cfg, { warm: true, events: false }), cash: cfg.start.cash };
@@ -395,7 +404,14 @@ export function reduce(s: CityState, c: Command, cfg: Config = CONFIG, source: D
   switch (c.type) {
     case "advance":
       if (!Number.isInteger(c.months) || c.months < 1 || c.months > MAX_ADVANCE) return fail("range");
-      return { ok: true, state: advance(s, c.months, cfg) };
+      if (s.mayor && s.mayor.status !== "office" && s.mayor.status !== "retired") return fail("term");
+      // Forecasts call advance() alone. The real clock also brings requests and stops on the day of the election
+      for (let i = 0; i < c.months; i++) { s = civic(advance(s, 1, cfg)); if (s.mayor?.status === "elected" || s.mayor?.status === "over") break; }
+      return { ok: true, state: s };
+    case "office": return takeOffice(s, c.pledges);
+    case "retire":
+      if (!s.mayor || s.mayor.status === "retired") return fail("term");
+      return { ok: true, state: { ...s, mayor: { ...s.mayor, status: "retired" } } };
     case "rename":
       return { ok: true, state: { ...s, name: c.name.trim().slice(0, 40) || s.name } };
     case "tax": {

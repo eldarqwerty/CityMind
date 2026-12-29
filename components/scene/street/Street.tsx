@@ -12,7 +12,7 @@ import { nearTrees, planted, rockGeometry, spots, TREES, Tree } from "../nature/
 import type { SceneBuilding } from "../parts";
 import { beaconMaterial, groundMaterial, leafMaterial, personMaterial, poleMaterial, streetModels, streetTime, vehicleMaterial, type StreetModels } from "./models";
 import { buildNetwork, CYCLE, routeLinks, TrafficModel, type Network } from "./network";
-import { METRE, openPlaces, placesOf, spotOf, type Place } from "./places";
+import { METRE, openPlaces, placesOf, playerPlaces, spotOf, type Place } from "./places";
 import { BASE, guests, Shops, vacuums } from "./shops";
 import { WalkerModel, type Focus } from "./walkers";
 
@@ -130,7 +130,7 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
     const places = models.lot_shops ? placesOf(layout, net) : [], { signals, lamps } = poles(layout, net);
     // No lamp stands in a driveway
     const free = lamps.filter((l) => !places.some((p) => p.gates?.some((g) => Math.hypot(g.x - l.x, g.z - l.z) < 0.42)));
-    return { net, traffic, lines, figures, places, open: null as string | null, people: new WalkerModel(layout, net, TIER.high.people), signals, lamps: free };
+    return { net, traffic, lines, figures, places, open: null as string | null, people: new WalkerModel(layout, net, TIER.high.people), signals, lamps: free, posts: free };
   }, [layout, models]);
 
   // New buildings and roads close parks and parking places
@@ -138,8 +138,8 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
     const taken = new Set<number>();
     for (const r of built) for (let z = r.z; z < r.z + r.d; z++) for (let x = r.x; x < r.x + r.w; x++) taken.add(at(x, z));
     world.people.setBlocked((x, z) => taken.has(at(x, z)));
-    const places = openPlaces(world.places, (c) => taken.has(c)), key = places.map((p) => p.id).join();
-    if (world.open !== key) { world.open = key; world.traffic.setPlaces(places); world.people.setPlaces(places); }
+    const spare = openPlaces(world.places, (c) => taken.has(c)), places = [...spare, ...(models.lot_shops ? playerPlaces(world.net, built, spare) : [])], key = places.map((p) => p.id).join();
+    if (world.open !== key) { world.open = key; world.lamps = world.posts.filter((l) => !places.some((p) => p.gates?.some((g) => Math.hypot(g.x - l.x, g.z - l.z) < 0.42))); world.traffic.setPlaces(places); world.people.setPlaces(places); }
     const lots = new Set(places.flatMap((p) => p.cells));
     const shares = CARS.map((c) => c.share);
     const out: { x: number; z: number; dx: number; dz: number; kind: number; paint: number; order: number }[] = [];
@@ -160,9 +160,11 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
         out.push({ x: b.x + b.w / 2 - W / 2 + px * cos + pz * sin, z: b.z + b.d / 2 - D / 2 - px * sin + pz * cos, dx: Math.sin(a + turn), dz: Math.cos(a + turn), kind, paint: Math.floor(hash01(seed, Math.round(px * 10), 37) * PAINT.length), order: 0 });
       }
     }
-    return { cars: out, key };
-  }, [built, layout, world]);
-  const open = useMemo(() => { const ids = new Set(parked.key.split(",")); return world.places.filter((p) => ids.has(p.id)); }, [parked.key, world]);
+    return { cars: out, key, places };
+  }, [built, layout, world, models]);
+  // Every month gives a new list, the pictures change only with the names in it
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const open = useMemo(() => parked.places, [parked.key, world]);
   const idle = useMemo(() => open.flatMap(guests), [open]);
   useEffect(() => () => { spots.delete("wild"); nearTrees.value = 0; }, []);
 

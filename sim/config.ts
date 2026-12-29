@@ -19,6 +19,8 @@ export const CONFIG = {
   energy: { perCapita: 0.00072, reserve: 1.06, renewablePerMillion: 0.95, renewableDecay: 0.006, importShare: 0.12 },
   pollution: { industry: 0.5, traffic: 0.44, power: 0.17, facility: 0.05, green: 0.012, base: 0.05, speed: 0.22, environment: 0.2 },
   infrastructure: { wear: 0.5, congestion: 0.5, target: 72, repair: 0.62 },
+  /** places to eat and to shop near home, points of satisfaction when they serve everybody */
+  trade: { comfort: 2 },
   housing: { growth: 0.0022, comfortable: 0.92, maxGrowth: 1.75, subsidy: 0.16 },
   jobs: { growth: 0.0022, maxGrowth: 1.75 },
   migration: { natural: 0.00035, pull: 0.0045, neutral: 58, cap: 0.007 },

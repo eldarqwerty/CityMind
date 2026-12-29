@@ -6,8 +6,10 @@ import { useT } from "@/lib/i18n";
 import { useUI } from "@/lib/ui";
 import { Button, Logo } from "../ui";
 import { Assistant } from "./Assistant";
+import { Hints } from "./Advice";
 import { Dock, HoverTip, Legend } from "./Dock";
 import { Inspector } from "./Inspector";
+import { MayorDialogs } from "./Mayor";
 import { Rail } from "./Rail";
 import { SectionPanel } from "./SectionPanel";
 import { TopBar } from "./TopBar";
@@ -53,7 +55,8 @@ function Alerts() {
 }
 
 export function CommandCentre() {
-  const loaded = useGame((s) => !!s.state);
+  // A shared city that is just being left is not the own one
+  const loaded = useGame((s) => !!s.state && !s.visiting);
   const { chrome, section, tool, selection, assistant, entering, set } = useUI();
   const { t } = useT();
   useClock();
@@ -67,13 +70,13 @@ export function CommandCentre() {
       <h1 className="sr-only">{t("city.title")}</h1>
       {chrome ? (
         <>
-          <TopBar /><Rail /><SectionPanel /><Alerts />
+          <TopBar /><Rail /><SectionPanel /><Alerts /><Hints />
           {assistant && !right ? <Assistant /> : <Inspector />}
           <Legend covered={!!section} /><Dock covered={!!section || right || assistant} />
           {!assistant && !right ? <Button className="panel absolute right-3 bottom-3 z-10 max-md:bottom-[118px]" onClick={() => set({ assistant: true })}><MessagesSquare size={16} />{t("assistant.open")}</Button> : null}
         </>
       ) : <Button className="panel absolute top-3 right-3" onClick={() => set({ chrome: true })}><Minimize2 size={15} />{t("ui.showAll")}</Button>}
-      <HoverTip />
+      <HoverTip /><MayorDialogs />
     </main>
   );
 }

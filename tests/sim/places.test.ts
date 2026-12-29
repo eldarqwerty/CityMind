@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { buildNetwork, routeLinks, TrafficModel, type Car } from "@/components/scene/street/network";
-import { METRE, openPlaces, placesOf, type PlaceKind } from "@/components/scene/street/places";
+import { METRE, openPlaces, placesOf, playerPlaces, type PlaceKind } from "@/components/scene/street/places";
 import { WalkerModel } from "@/components/scene/street/walkers";
+import { BUSINESS } from "@/sim/catalog";
+import { advance, createCity, reduce } from "@/sim/engine";
 import { at, Cell, D, DEFAULT_SEED, getLayout, W } from "@/sim/layout";
+import { objects } from "@/sim/placement";
+import { findSites } from "@/sim/sites";
 
 const layout = getLayout(DEFAULT_SEED), net = buildNetwork(layout), places = placesOf(layout, net);
 const cellOf = (x: number, z: number) => at(Math.floor(x + W / 2), Math.floor(z + D / 2));
@@ -88,5 +92,36 @@ describe("businesses", () => {
     expect(inside).toBeGreaterThan(200);
     expect(near).toBeGreaterThan(50);
     expect(hit).toBe(0);
+  });
+  it("of the player open when they are finished and receive guests without collisions", () => {
+    let city = { ...createCity(), cash: 5000 };
+    for (const kind of BUSINESS) for (const q of findSites(city, kind, 6)) { const r = reduce(city, { type: "build", kind, x: q.x, z: q.z, rot: q.rot }); if (r.ok) city = r.state; }
+    expect(city.placed.length).toBeGreaterThan(18);
+    const taken = new Set(city.placed.flatMap((b) => Array.from({ length: b.w * b.d }, (_, i) => at(b.x + (i % b.w), b.z + Math.floor(i / b.w)))));
+    const spare = openPlaces(places, (c) => taken.has(c));
+    expect(playerPlaces(net, objects(city), spare)).toHaveLength(0);
+    city = advance(city, 6);
+    const own = playerPlaces(net, objects(city), spare), drives = own.filter((p) => p.kind !== "shops");
+    expect(own).toHaveLength(city.placed.length);
+    expect(own.every((p) => p.kind !== "shops" || p.doors.length === 3)).toBe(true);
+    expect(drives.filter((p) => p.ways.length).length).toBeGreaterThan(drives.length / 2);
+    const closed = { ...city, mods: Object.fromEntries(city.placed.map((p) => [p.id, { disabled: true }])) };
+    expect(playerPlaces(net, objects(closed), spare).every((p) => !p.ways.length && !p.doors.length)).toBe(true);
+
+    const model = new TrafficModel(net, Array.from({ length: 420 }, () => ({ size: 0.4 })), []), guests = new Set<string>();
+    model.setPlaces([...spare, ...own]);
+    let touching = 0;
+    for (let k = 0; k < 120 * 30; k++) {
+      model.step(1 / 30, 0.9);
+      if (k % 15) continue;
+      const poses = model.cars.map((c) => model.pose(c));
+      model.cars.forEach((c, i) => {
+        if (!c.visit) return;
+        guests.add(c.visit.place.id);
+        poses.forEach((q, j) => { if (j !== i && !model.cars[j].turn && Math.hypot(poses[i].x - q.x, poses[i].z - q.z) < 0.2) touching++; });
+      });
+    }
+    expect(touching).toBe(0);
+    expect(drives.filter((p) => p.ways.length).every((p) => guests.has(p.id))).toBe(true);
   });
 });

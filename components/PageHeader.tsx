@@ -4,7 +4,7 @@ import { useT } from "@/lib/i18n";
 import { LanguageMenu, SaveState } from "./city/TopBar";
 import { cn, Logo } from "./ui";
 
-export const PAGES = ["city", "council", "scenarios", "kazakhstan", "methodology"] as const;
+export const PAGES = ["city", "council", "scenarios", "mayors", "kazakhstan", "methodology"] as const;
 export function PageHeader({ current, overlay }: { current?: (typeof PAGES)[number]; overlay?: boolean }) {
   const { t } = useT();
   return (

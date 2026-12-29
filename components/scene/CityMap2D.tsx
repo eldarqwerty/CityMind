@@ -6,19 +6,19 @@ import { useUI } from "@/lib/ui";
 import type { CityViewProps } from "./CityCanvas";
 import { paintGround } from "./ground";
 import { buildNetwork } from "./street/network";
-import { BRANDS, openPlaces, placesOf, type Place } from "./street/places";
+import { BRANDS, openPlaces, placesOf, playerPlaces, type Place } from "./street/places";
 
 export const KIND_COLOR: Record<Kind, string> = {
-  house: "#e8d9c4", apartments: "#d8c0a0", tower: "#c7a583", office: "#8db3d6", skyscraper: "#5f93c9", techpark: "#77c5d5", factory: "#a08f7a", warehouse: "#8c98a3", mall: "#d79bb5",
+  house: "#e8d9c4", apartments: "#d8c0a0", tower: "#c7a583", office: "#8db3d6", skyscraper: "#5f93c9", techpark: "#77c5d5", factory: "#a08f7a", warehouse: "#8c98a3", mall: "#d79bb5", shops: "#b9a88a", diner: "#dd3520", fuel: "#0c2948", carwash: "#0d69cb",
   school: "#f0c648", university: "#d9a441", clinic: "#f3a5a5", hospital: "#ee7070", police: "#6b8fe8", fire: "#e0714f", transit: "#3984ff", park: "#5cae62", solar: "#355f9c",
   powerplant: "#b9b6b0", recycling: "#69a487", government: "#cfc3e6", road: "#454c55",
 };
 
 const SIGNS = { wash: 7, fuel: 8, burger: 6 } as const, LOTS = { wash: "#0d69cb", fuel: "#0c2948", burger: "#dd3520", shops: "#8d8371" } as const;
 /** Small businesses with the emblems of their signs. */
-function Businesses({ places }: { places: Place[] }) {
+function Businesses({ places, own }: { places: Place[]; own?: boolean }) {
   return (
-    <g aria-hidden pointerEvents="none" data-businesses={places.length}>
+    <g aria-hidden pointerEvents="none" {...{ [own ? "data-own-businesses" : "data-businesses"]: places.length }}>
       {places.map((p) => {
         const xs = p.cells.map((c) => c % W), zs = p.cells.map((c) => Math.floor(c / W)), x = Math.min(...xs), z = Math.min(...zs), w = Math.max(...xs) - x + 1, d = Math.max(...zs) - z + 1;
         const list = p.kind === "shops" ? p.shops.map((s) => BRANDS[s.brand].sign) : [SIGNS[p.kind]], size = p.kind === "shops" ? 0.92 : 1.9;
@@ -117,7 +117,8 @@ export default function CityMap2D({ interactive = true, ...p }: Omit<CityViewPro
   const places = useMemo(() => {
     const taken = new Set<number>();
     for (const r of [...p.buildings, ...p.roads]) for (let z = r.z; z < r.z + r.d; z++) for (let x = r.x; x < r.x + r.w; x++) taken.add(at(x, z));
-    return openPlaces(placesOf(layout, buildNetwork(layout)), (c) => taken.has(c));
+    const net = buildNetwork(layout), spare = openPlaces(placesOf(layout, net), (c) => taken.has(c));
+    return { spare, own: playerPlaces(net, p.buildings, spare) };
   }, [layout, p.buildings, p.roads]);
   const plates = layout.districts.map((d) => d.rects.map((r) => `M${r.x} ${r.z}h${r.w}v${r.d}h${-r.w}z`).join(""));
   const chosen = selection?.type === "building" ? p.buildings.find((b) => b.id === selection.id) : undefined;
@@ -134,11 +135,12 @@ export default function CityMap2D({ interactive = true, ...p }: Omit<CityViewPro
             onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); useUI.getState().set({ selection: { type: "district", id: i } }); } }} />
         );
       })}
-      <Businesses places={places} />
+      <Businesses places={places.spare} />
       {p.buildings.map((b) => b.kind === "road" ? null : (
         <rect key={b.id} data-id={b.id} x={b.x + 0.18} y={b.z + 0.18} width={b.w - 0.36} height={b.d - 0.36} rx={0.18} fill={p.colors ? p.colors[b.district] : KIND_COLOR[b.kind]} stroke={b.progress < 1 ? "#fbbf24" : "#0b1018"}
           strokeWidth={b.progress < 1 ? 0.2 : 0.1} strokeDasharray={b.progress < 1 ? "0.5 0.35" : undefined} opacity={b.disabled ? 0.4 : 1} />
       ))}
+      <Businesses places={places.own} own />
       {p.routes ? layout.routes.map((r, i) => <polygon key={r.id} points={r.points.map((q) => q.join()).join(" ")} fill="none" stroke={["#f0b429", "#49c6ff", "#ff7f6b"][i]} strokeWidth={0.4} opacity={0.9} />) : null}
       {chosen ? (
         <>

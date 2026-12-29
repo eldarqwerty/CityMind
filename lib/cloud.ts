@@ -43,7 +43,8 @@ const connect = () => (client ??= import("@supabase/supabase-js").then((m) => m.
 
 export const useCloud = create<Cloud>()((set, get) => {
   let started = false, timer: ReturnType<typeof setTimeout> | undefined, busy = false;
-  const state = () => useGame.getState().state;
+  /** Somebody else's city is never sent to the own account. */
+  const state = () => { const g = useGame.getState(); return g.visiting ? null : g.state; };
   async function list() {
     const db = await connect(), { data, error } = await db.from("cities").select(COLUMNS).order("updated_at", { ascending: false });
     if (error) throw error;

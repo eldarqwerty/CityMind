@@ -143,13 +143,13 @@ export class TrafficModel {
   private admit(car: Car, p: Place) {
     const link = this.net.links[car.link], x = Math.max(0, car.s - p.sIn);
     if (car.lane !== link.lanes.length - 1) return false;
-    const list = this.guests.get(p) ?? [], on = (w: Way) => list.filter((c) => c.visit!.way === w), way = p.ways.toSorted((a, b) => on(a).length - on(b).length)[0], ahead = on(way);
+    const all = this.guests.get(p) ?? [], list = all.filter((c) => c.visit), on = (w: Way) => list.filter((c) => c.visit!.way === w), way = p.ways.toSorted((a, b) => on(a).length - on(b).length)[0], ahead = on(way);
     if (ahead.length >= p.room || list.some((c) => c.visit!.d - c.size / 2 < way.off + car.size * 1.6 + 0.1)) return false;
     // At the pumps the front one is taken first
     const stops = p.kind === "fuel" ? [ahead.some((c) => c.visit!.d < way.stops[0].d + 0.1) ? way.stops[1] : way.stops[0]] : way.stops;
     car.visit = { place: p, way, d: x, stops, rest: 0, out: false, waited: 0 };
     car.goal = null;
-    list.push(car);
+    all.push(car);
     return true;
   }
   /** Is the lane free for a car that wants to leave a lot? Cars behind must be able to stop. */

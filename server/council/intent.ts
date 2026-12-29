@@ -28,6 +28,7 @@ const GOAL_WORDS: [Goal, RegExp][] = [
 const KIND_WORDS: [Kind, RegExp][] = [
   ["techpark", /tech(?:nology)? ?(?:park|campus)|технопарк|технологическ\S* кампус|технологиялық кампус/], ["university", /universit|университет/], ["school", /school|школ|мектеп/], ["hospital", /hospital|больниц|аурухана/], ["clinic", /clinic|поликлиник|клиник|емхана/],
   ["solar", /solar|солнечн|күн электр/], ["powerplant", /power (?:plant|station)|электростанц|электр станц/], ["recycling", /recycl|переработк|қайта өңде/], ["police", /police|полиц/], ["fire", /fire station|пожарн|өрт сөндір/],
+  ["carwash", /car ?wash|автомойк|мойк|көлік жуу/], ["fuel", /(?:gas|petrol|fuel|filling) station|заправк|азс|жанармай/], ["diner", /diner|burger|cafe|бургерн|кафе|дәмхана/], ["shops", /\bshops\b|corner shop|магазин|дүкен/],
   ["transit", /(?:transit|metro|bus|tram|train) (?:station|stop)|станци[яюий]|остановк|көлік станция/], ["factory", /factor(?:y|ies)|завод|фабрик|зауыт/], ["warehouse", /warehouse|склад|қойма/], ["mall", /\bmall|shopping|торгов\S* центр|сауда орталы/],
   ["skyscraper", /skyscraper|небоскр|зәулім/], ["office", /office|офис|кеңсе/], ["tower", /residential tower|жил\S* башн|тұрғын мұнара/], ["apartments", /apartment|многоэтаж|жил\S* комплекс|тұрғын үй кешен/], ["house", /\bhouses\b|жил\S* дом|тұрғын үйлер/], ["park", /\bparks?\b|(?:^|\s)парк|саябақ/], ["government", /city hall|civic|администрати|әкімшілік/],
 ];

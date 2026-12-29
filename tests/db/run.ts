@@ -45,6 +45,14 @@ it("updates by revision and refuses an outdated one", () => {
   assert.equal(ok(as(A, "select month from cities;")), String(next.month));
   assert.equal(ok(as(A, "select from_month || '-' || to_month from simulation_sessions order by id desc limit 1;")), "14-16");
 });
+it("accepts cities of the previous format", () => {
+  const { mayor: _, requests: __, ledger: { trade: ___, ...ledger }, ...rest } = city;
+  assert.equal(ok(as(A, save({ ...rest, ledger, schema: 2 } as unknown as CityState, 0, "older"))), "t|1");
+  assert.equal(ok(as(A, "select string_agg(schema_version::text, ',' order by slot) from cities;")), "3,2");
+  assert.equal(ok(as(A, save(city, 1, "older"))), "t|2");
+  assert.equal(ok(as(A, "select schema_version from cities where slot = 'older';")), "3");
+  ok(as(A, "delete from cities where slot = 'older';"));
+});
 it("keeps owners apart", () => {
   assert.equal(ok(as(B, "select count(*) from cities;")), "0");
   assert.equal(ok(as(B, "update cities set name = 'x' returning 1;")), "");
@@ -65,7 +73,7 @@ it("gives nothing to an anonymous visitor", () => {
 });
 it("does not let a signed-in user empty a table", () => { for (const t of ["cities", "buildings", "profiles"]) fails(as(A, `truncate ${t} cascade;`), /permission denied/); });
 it("rejects an unknown format and too many saves", () => {
-  fails(as(A, "select * from save_city('other', 0, '{\"schema\":3,\"districts\":[]}');"), /Unknown city format/);
+  fails(as(A, "select * from save_city('other', 0, '{\"schema\":4,\"districts\":[]}');"), /Unknown city format/);
   for (let i = 0; i < 20; i++) assert.equal(ok(as(A, save(city, 0, "slot-" + i))), "t|1");
   fails(as(A, save(city, 0, "slot-20")), /Too many saves/);
 });

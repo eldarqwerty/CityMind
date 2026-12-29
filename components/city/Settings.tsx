@@ -9,6 +9,7 @@ import { useUI, type Light, type Quality } from "@/lib/ui";
 import { DEFAULT_SEED } from "@/sim/layout";
 import { Button, Dialog, IconButton, Segmented } from "../ui";
 import { Account } from "./Account";
+import { ShareButton } from "./ShareButton";
 
 function Row({ title, children }: { title: string; children: React.ReactNode }) {
   return <section className="grid gap-2.5 border-t px-4 py-4 first:border-t-0"><h3 className="text-sm">{title}</h3>{children}</section>;
@@ -27,7 +28,7 @@ function FrameRate() {
 }
 export function SettingsPanel() {
   const { t, f, locale } = useT();
-  const { quality, light, view, webgl, tier, set } = useUI();
+  const { quality, light, view, webgl, tier, hints, set } = useUI();
   const g = useGame();
   const setLocale = useLocale((s) => s.setLocale);
   const [name, setName] = useState(""), [city, setCity] = useState(""), [seed, setSeed] = useState(String(DEFAULT_SEED));
@@ -56,7 +57,7 @@ export function SettingsPanel() {
         {webgl ? null : <p className="text-xs text-warn">{t("settings.noWebgl")}</p>}
         <Segmented<Light> label={t("light.label")} value={light} onChange={(v) => set({ light: v })} options={(["day", "sunset", "night", "auto"] as const).map((v) => ({ value: v, label: t("light." + v) }))} />
       </Row>
-      <Row title={t("settings.simulation")}><label className="flex min-h-8 items-center gap-2.5 text-[13px]"><input type="checkbox" className="size-4 accent-[#3984ff]" checked={g.pauseOnEvents} onChange={(e) => useGame.setState({ pauseOnEvents: e.target.checked })} />{t("settings.pauseOnEvents")}</label></Row>
+      <Row title={t("settings.simulation")}><label className="flex min-h-8 items-center gap-2.5 text-[13px]"><input type="checkbox" className="size-4 accent-[#3984ff]" checked={g.pauseOnEvents} onChange={(e) => useGame.setState({ pauseOnEvents: e.target.checked })} />{t("settings.pauseOnEvents")}</label><label className="flex min-h-8 items-center gap-2.5 text-[13px] max-md:hidden"><input type="checkbox" className="size-4 accent-[#3984ff]" checked={hints} onChange={(e) => set({ hints: e.target.checked })} />{t("hint.show")}</label></Row>
       <Row title={t("ui.language")}><Segmented label={t("ui.language")} value={locale} onChange={(l) => void setLocale(l)} options={LOCALES.map((l) => ({ value: l, label: LOCALE_NAME[l] }))} /></Row>
       <Row title={t("save.title")}>
         <p className="text-[13px] text-soft">{t("save." + g.status)}</p>
@@ -72,6 +73,7 @@ export function SettingsPanel() {
             </li>
           ))}
         </ul>
+        <div><ShareButton /></div>
       </Row>
       <Row title={t("save.files")}>
         <div className="grid grid-cols-2 gap-2">

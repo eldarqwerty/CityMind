@@ -1,11 +1,11 @@
 "use client";
 import { useMemo, useState } from "react";
 import { ArrowUpFromLine, Focus, MapPin, MessagesSquare, Power, RotateCw, Trash2, X } from "lucide-react";
-import { CATALOG, levelFactor, MAX_LEVEL, type Kind } from "@/sim/catalog";
-import { getLayout } from "@/sim/layout";
+import { CATALOG, isBusiness, levelFactor, MAX_LEVEL, type Kind } from "@/sim/catalog";
+import { at, getLayout } from "@/sim/layout";
 import { drivers, LAYERS } from "@/sim/layers";
 import { canUpgrade, demolishCost, objects, upgradeCost, upgradeMonths, type CityObject } from "@/sim/placement";
-import { findSites } from "@/sim/scenario";
+import { findSites, unserved } from "@/sim/sites";
 import type { CityState, Command, DistrictState } from "@/sim/types";
 import { useGame } from "@/lib/game";
 import { useT } from "@/lib/i18n";
@@ -19,6 +19,15 @@ export function run(command: Command) {
   if (error) useGame.getState().toast("bad", "err." + error);
   return !error;
 }
+/** Opens the building tool with a good site already chosen. */
+export function planSite(state: CityState, kind: Exclude<Kind, "road">, district?: number, site = findSites(state, kind, 1, district)[0]) {
+  const ui = useUI.getState();
+  ui.pickTool(kind);
+  if (!site) return;
+  const size = CATALOG[kind].size, cell = { x: site.x + Math.floor(size[site.rot % 2] / 2), z: site.z + Math.floor(size[1 - (site.rot % 2)] / 2) };
+  ui.set({ rot: site.rot, pinned: cell, cell, section: innerWidth < 768 ? null : ui.section });
+  ui.fly({ type: "focus", ...cell, distance: 30 });
+}
 function Facts({ rows }: { rows: [string, string | null][] }) {
   return <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-[13px]">{rows.map(([k, v]) => (v === null ? null : <div key={k} className="contents"><dt className="text-soft">{k}</dt><dd className="num text-right font-medium">{v}</dd></div>))}</dl>;
 }
@@ -28,6 +37,7 @@ function useKindFacts(kind: Kind, level = 1): [string, string | null][] {
   return [
     [t("fact.housing"), s.housing ? f.int(s.housing * k) : null], [t("fact.jobs"), s.jobs ? f.int(s.jobs * k) : null],
     [t(kind === "transit" ? "fact.trips" : "fact.capacity"), s.capacity ? f.int(s.capacity * k) : null],
+    [t("fact.income"), s.income ? f.money(s.income * k) : null], [t("fact.visits"), s.trips ? f.int(s.trips * k) : null],
     [t("fact.upkeep"), s.upkeep ? f.money(s.upkeep * k) : null],
     [t(s.energy < 0 ? "fact.generation" : "fact.energy"), s.energy ? f.one(Math.abs(s.energy) * k) + " MW" : null],
     [t("fact.pollution"), s.pollution ? f.delta(s.pollution * k) : null], [t("fact.radius"), s.radius ? t("fact.metres", { n: f.int(s.radius * 20) }) : null],
@@ -43,7 +53,7 @@ function Placement({ state, tool }: { state: CityState; tool: Kind }) {
   const { rot, pinned, roadStart, set, pickTool } = useUI();
   const p = usePlacement(), spec = CATALOG[tool], facts = useKindFacts(tool);
   const [sites, setSites] = useState<{ tool: Kind; list: ReturnType<typeof findSites> } | null>(null);
-  const command: Command | null = !p || !pinned ? null : tool === "road" ? { type: "road", x: p.ghost.x, z: p.ghost.z, w: p.ghost.w, d: p.ghost.d } : { type: "build", kind: tool, x: p.ghost.x, z: p.ghost.z, rot };
+  const command: Command | null = !p || !pinned ? null : tool === "road" ? { type: "road", x: p.ghost.x, z: p.ghost.z, w: p.ghost.w, d: p.ghost.d } : { type: "build", kind: tool, x: p.ghost.x, z: p.ghost.z, rot: p.ghost.rot };
   const confirm = () => { if (command && run(command)) { useGame.getState().toast("good", "toast.started"); set({ pinned: null, roadStart: null, cell: null }); } };
   const horizon = Math.ceil((spec.months + 12) / 12) * 12;
   return (
@@ -54,6 +64,10 @@ function Placement({ state, tool }: { state: CityState; tool: Kind }) {
         {p && (pinned || p.errors.length) ? p.ok ? <span className="text-good">{t("place.ok")}</span> : <span className="text-[#fca5a5]">{p.errors.map((e) => t("err." + e)).join(". ")}</span>
           : <span className="text-soft">{t(tool === "road" ? (roadStart ? "place.roadEnd" : "place.roadStart") : "place.choose")}</span>}
       </p>
+      {isBusiness(tool) && p && pinned ? (() => {
+        const district = getLayout(state.seed).districtOf[at(p.ghost.x + 1, p.ghost.z + 1)], share = unserved(state, tool, district);
+        return share < 1 ? <p className="text-[13px] text-warn">{t("place.customers", { percent: f.percent(share * 100) })}</p> : <p className="text-[13px] text-soft">{t("place.customersFull")}</p>;
+      })() : null}
       {tool !== "road" ? (
         <div>
           <Button className="w-full" onClick={() => setSites({ tool, list: findSites(state, tool, 3) })}><MapPin size={15} />{t("place.suggest")}</Button>
@@ -81,7 +95,7 @@ function Placement({ state, tool }: { state: CityState; tool: Kind }) {
 function BuildingInfo({ state, o }: { state: CityState; o: CityObject }) {
   const { t, f } = useT();
   const { set, fly } = useUI();
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState(false), visiting = useGame((s) => s.visiting);
   const facts = useKindFacts(o.kind, Math.max(1, o.active));
   const spec = CATALOG[o.kind], stage = o.progress < 1 ? "building" : o.monthsLeft ? "upgrading" : o.disabled ? "disabled" : "working";
   const total = o.progress < 1 ? spec.months : upgradeMonths(o.kind), cost = upgradeCost(o.kind, o.level);
@@ -97,6 +111,7 @@ function BuildingInfo({ state, o }: { state: CityState; o: CityObject }) {
       </div>
       <Facts rows={facts} />
       <div className="grid gap-2 border-t pt-3"><h3 className="text-[13px]">{t("inspect.around")}</h3><Meter label={t("dm.satisfaction")} value={d.satisfaction} text={f.int(d.satisfaction)} good /><Meter label={t("dm.pollution")} value={d.pollution} text={f.int(d.pollution)} good={false} /><Meter label={t("dm.traffic")} value={d.traffic} text={f.int(d.traffic)} good={false} /></div>
+      {visiting ? null : <>
       {canUpgrade(o) ? <CommandEffects state={state} command={{ type: "upgrade", id: o.id }} months={24} /> : null}
       <div className="grid gap-2">
         {canUpgrade(o) ? <Button tone="primary" disabled={state.cash < cost} onClick={() => run({ type: "upgrade", id: o.id })}><ArrowUpFromLine size={15} />{t("inspect.upgrade", { level: o.level + 1, cost: f.money(cost) })}</Button> : o.level >= MAX_LEVEL ? <p className="text-[13px] text-soft">{t("err.maxLevel")}</p> : null}
@@ -109,6 +124,7 @@ function BuildingInfo({ state, o }: { state: CityState; o: CityObject }) {
         <p className="text-soft">{t("inspect.demolishText", { cost: f.money(demolishCost(o.kind, o.base)) })}</p>
         <div className="mt-5 flex justify-end gap-2"><Button onClick={() => setAsking(false)}>{t("ui.cancel")}</Button><Button tone="danger" onClick={() => { setAsking(false); if (run({ type: "demolish", id: o.id })) set({ selection: null }); }}>{t("inspect.demolish")}</Button></div>
       </Dialog>
+      </>}
     </>
   );
 }
@@ -123,7 +139,7 @@ export function why(state: CityState, layer: keyof typeof LAYERS, i: number, t: 
 }
 function DistrictInfo({ state, id }: { state: CityState; id: number }) {
   const { t, f } = useT();
-  const { set, fly, layer, pickTool } = useUI();
+  const { set, fly, layer } = useUI(), visiting = useGame((s) => s.visiting);
   const place = getLayout(state.seed).districts[id], d = state.districts[id];
   const count = useMemo(() => objects(state).filter((o) => o.district === id && o.kind !== "road").length, [state, id]);
   const weak = DISTRICT_ROWS.filter((r) => HELP[r.key]).toSorted((a, b) => (a.good ? d[a.key] : 100 - d[a.key]) - (b.good ? d[b.key] : 100 - d[b.key]))[0];
@@ -134,9 +150,9 @@ function DistrictInfo({ state, id }: { state: CityState; id: number }) {
       <Facts rows={[[t("dm.population"), f.int(d.population)], [t("dm.housing"), f.int(d.housing)], [t("dm.jobs"), f.int(d.jobs)], [t("dm.income"), layerText("income", d.income, f)], [t("dm.landValue"), f.int(d.landValue)], [t("dm.energy"), f.int(d.energy) + " MW"]]} />
       {layer && reasons.length ? <div className="rounded-md border bg-bg2 px-3 py-2 text-[13px]"><h3 className="mb-1 text-[13px]">{t("why.title", { name: t("layer." + layer) })}</h3><ul className="grid gap-0.5 text-soft">{reasons.map((r) => <li key={r}>{r}</li>)}</ul></div> : null}
       <div className="grid gap-2.5 border-t pt-3">{DISTRICT_ROWS.map((r) => <Meter key={r.key} label={t("dm." + r.key)} value={d[r.key]} text={f.int(d[r.key])} good={r.good} />)}</div>
-      <Button className="h-auto min-h-9 whitespace-normal py-2 text-center" onClick={() => { const kind = HELP[weak.key]!; const s = findSites(state, kind as Exclude<Kind, "road">, 1, id)[0]; pickTool(kind); if (s) { const size = CATALOG[kind].size, cell = { x: s.x + Math.floor(size[s.rot % 2] / 2), z: s.z + Math.floor(size[1 - (s.rot % 2)] / 2) }; set({ rot: s.rot, pinned: cell, cell }); fly({ type: "focus", ...cell, distance: 30 }); } }}>
+      {visiting ? null : <Button className="h-auto min-h-9 whitespace-normal py-2 text-center" onClick={() => planSite(state, HELP[weak.key] as Exclude<Kind, "road">, id)}>
         {t("inspect.help", { metric: t("dm." + weak.key), kind: t("kind." + HELP[weak.key]) })}
-      </Button>
+      </Button>}
     </>
   );
 }

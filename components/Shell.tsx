@@ -12,11 +12,11 @@ import { Toasts } from "./Toasts";
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { t } = useT();
-  useEffect(() => { restoreLocale(); void useGame.getState().boot(); useCloud.getState().start(); return loadPrefs(); }, []);
+  useEffect(() => { restoreLocale(); /* a guest who only looks at a shared city needs no own one */ if (!location.pathname.startsWith("/s/")) void useGame.getState().boot(); useCloud.getState().start(); return loadPrefs(); }, []);
   return (
     <>
       <a href="#main" className="btn btn-primary fixed top-2 left-2 z-50 -translate-y-20 focus:translate-y-0">{t("ui.skip")}</a>
-      <CityStage mode={path === "/" ? "landing" : path === "/city" ? "city" : "idle"} />
+      <CityStage mode={path === "/" ? "landing" : path === "/city" || path?.startsWith("/s/") ? "city" : "idle"} />
       {children}
       <Toasts />
     </>

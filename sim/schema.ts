@@ -6,7 +6,8 @@ import { EVENT } from "./events";
 import { at, Cell, D, DISTRICT_IDS, getLayout, inside, W } from "./layout";
 import { footprint } from "./placement";
 import { POLICY } from "./policies";
-import { FUNDS, ROW, TAXES, type CityState, type Command } from "./types";
+import { TERMS } from "./term";
+import { FUNDS, PLEDGE_IDS, ROW, TAXES, type CityState, type Command } from "./types";
 
 const id = z.string().regex(/^[a-z0-9-]{1,32}$/);
 const cellX = z.int().min(0).max(W - 1), cellZ = z.int().min(0).max(D - 1);
@@ -27,6 +28,8 @@ export const commandSchema: z.ZodType<Command> = z.union([
   item,
   z.strictObject({ type: z.literal("advance"), months: z.int().min(1).max(MAX_ADVANCE) }),
   z.strictObject({ type: z.literal("rename"), name: z.string().trim().min(1).max(40) }),
+  z.strictObject({ type: z.literal("office"), pledges: z.array(z.enum(PLEDGE_IDS)).length(3) }),
+  z.strictObject({ type: z.literal("retire") }),
   z.strictObject({ type: z.literal("plan"), title: z.string().max(120), items: z.array(item).min(1).max(12) }),
 ]);
 export const seedSchema = z.int().min(0).max(999_999);
@@ -35,8 +38,16 @@ const n = z.number(); // zod 4 rejects NaN and Infinity
 const scalar = z.union([z.string().max(80), n]);
 const record = <K extends string>(keys: readonly K[], value: z.ZodNumber) => z.strictObject(Object.fromEntries(keys.map((k) => [k, value])) as Record<K, z.ZodNumber>);
 const percent = n.min(0).max(100);
+const pledge = { id: z.enum(PLEDGE_IDS), from: n.min(-1e7).max(1e8), target: n.min(-1e7).max(1e8) };
+const mayorSchema = z.strictObject({
+  status: z.enum(["office", "elected", "over", "retired"]), term: z.int().min(1).max(TERMS), startedAt: z.int().min(0), pledges: z.array(z.strictObject(pledge)).max(3), helped: z.int().min(0).max(100),
+  results: z.array(z.strictObject({
+    term: z.int().min(1).max(TERMS), month: z.int().min(0), votes: percent, won: z.boolean(), score: z.int().min(0).max(100_000), helped: z.int().min(0).max(100),
+    parts: record(["mood", "pledges", "requests", "debt"] as const, n.min(-200).max(200)), districts: z.array(percent).length(DISTRICT_IDS.length), pledges: z.array(z.strictObject({ ...pledge, value: n, kept: z.boolean() })).max(3),
+  })).max(TERMS),
+});
 const stateSchema = z.strictObject({
-  schema: z.literal(2), name: z.string().min(1).max(40), seed: seedSchema, month: z.int().min(0).max(12_000), cash: n.min(-1e7).max(1e7),
+  schema: z.literal(3), name: z.string().min(1).max(40), seed: seedSchema, month: z.int().min(0).max(12_000), cash: n.min(-1e7).max(1e7),
   taxes: record(TAXES, n.min(0).max(1)), funds: record(FUNDS, n.min(0).max(100)),
   policies: z.array(z.strictObject({ id: z.string(), startedAt: z.int().min(0) })).max(POLICY.size),
   placed: z.array(z.strictObject({
@@ -51,10 +62,12 @@ const stateSchema = z.strictObject({
   })).length(DISTRICT_IDS.length),
   macro: z.strictObject({ skill: n.min(0).max(5), lag1: n.min(0).max(5), lag2: n.min(0).max(5), confidence: n.min(0).max(5), renewable: n.min(0).max(1e6), productivity: n.min(0.1).max(1e3) }),
   events: z.array(z.strictObject({ uid: z.string().max(60), id: z.string(), startedAt: z.int().min(0), months: z.int().min(1).max(60), district: z.int().min(0).max(9), response: z.string().max(40).optional() })).max(12),
+  mayor: mayorSchema.nullable(),
+  requests: z.array(z.strictObject({ uid: z.string().max(60), kind: buildable, district: z.int().min(0).max(DISTRICT_IDS.length - 1), startedAt: z.int().min(0), months: z.int().min(1).max(60), reward: n.min(0).max(100) })).max(4),
   news: z.array(z.strictObject({ month: z.int(), key: z.string().max(60), tone: z.enum(["good", "bad", "info"]), params: z.record(z.string().max(30), scalar).optional() })).max(60),
   decisions: z.array(z.strictObject({ month: z.int(), type: z.string().max(20), key: z.string().max(40), params: z.record(z.string().max(30), scalar).optional(), cost: n, source: z.enum(["user", "council"]) })).max(120),
   open: z.strictObject({ capital: n, emergency: n }),
-  ledger: record(["incomeTax", "businessTax", "propertyTax", "other", "services", "upkeep", "policies", "administration", "energyImport", "interest", "capital", "emergency"] as const, n),
+  ledger: record(["incomeTax", "businessTax", "propertyTax", "other", "trade", "services", "upkeep", "policies", "administration", "energyImport", "interest", "capital", "emergency"] as const, n),
   history: z.array(z.array(n).length(ROW.length)).min(1).max(361), nextId: z.int().min(1).max(999_999),
 });
 
@@ -99,6 +112,8 @@ export function migrate(input: unknown): unknown {
     const ids = [...new Set(v.chosen as number[])].filter((i) => Number.isInteger(i) && i >= 0 && i < 5);
     return { ...s, month: 0, policies: ids.map((i) => ({ id: LEGACY_PROJECTS[i], startedAt: 0 })), news: [{ month: 0, key: "migrated", tone: "info", params: { count: ids.length } }, ...s.news] };
   }
+  // Cities before elections go on as free play
+  if (v.schema === 2) return { ...v, schema: 3, mayor: null, requests: [], ledger: { ...(v.ledger as object), trade: 0 } };
   return input;
 }
 

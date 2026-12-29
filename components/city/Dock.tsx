@@ -41,14 +41,14 @@ function Tray({ onClose }: { onClose: () => void }) {
 export function Dock({ covered }: { covered: boolean }) {
   const { t } = useT();
   const { tool, layer, light, view, webgl, set, fly } = useUI();
-  const [tray, setTray] = useState(false);
+  const [tray, setTray] = useState(false), visiting = useGame((s) => s.visiting);
   const Light = LIGHT[light];
   return (
     <div className={cn("absolute inset-x-0 z-10 mx-auto flex w-fit flex-col items-center max-md:bottom-[66px] md:bottom-3", covered && "max-md:hidden")}>
       {tray ? <Tray onClose={() => setTray(false)} /> : null}
       <div role="toolbar" aria-label={t("dock.label")} className="panel flex items-center gap-0.5 p-1">
-        <button type="button" aria-expanded={tray} onClick={() => setTray(!tray)} className={cn("btn h-[34px]", tray || tool ? "bg-blue/20 text-[#8fbaff]" : "hover:bg-[#1a2536]")}><Hammer size={16} />{t("build.open")}</button>
-        <span className="mx-1 h-5 border-l" />
+        {visiting ? null : <><button type="button" aria-expanded={tray} onClick={() => setTray(!tray)} className={cn("btn h-[34px]", tray || tool ? "bg-blue/20 text-[#8fbaff]" : "hover:bg-[#1a2536]")}><Hammer size={16} />{t("build.open")}</button>
+        <span className="mx-1 h-5 border-l" /></>}
         <Menu up label={t("dock.layers")} buttonClass={cn("icon-btn", layer && "text-[#8fbaff]")} trigger={<Layers size={17} />} className="right-auto left-0 max-md:-left-20">
           {(close) => <><MenuItem pressed={!layer} onClick={() => { set({ layer: null }); close(); }}>{t("layer.none")}</MenuItem>{LAYER_IDS.map((l) => <MenuItem key={l} pressed={layer === l} onClick={() => { set({ layer: l }); close(); }}>{t("layer." + l)}</MenuItem>)}</>}
         </Menu>

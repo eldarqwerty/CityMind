@@ -1,6 +1,6 @@
 /**
  * Browser checks of a finished build: npm run build && npm run e2e
- * Starts its own server with a temporary database. Groups run in parallel: pages, city, council, scene, classic.
+ * Starts its own server with a temporary database. Groups run in parallel: pages, city, mayor, council, scene, classic.
  * npm run e2e -- city scene     runs only the named groups
  * E2E_URL=https://… npm run e2e  checks a published site. It creates a few guest cities there.
  * E2E_SHARE holds the share token of a protected Vercel preview
@@ -37,7 +37,7 @@ async function axe(page: Page, name: string) {
   const { violations } = await new AxeBuilder({ page }).analyze();
   for (const v of violations) problems.push(`${name}: axe ${v.id} ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
 }
-const PAGES: [string, string][] = [["/", "[data-landing] h1"], ["/city", "[role=toolbar]"], ["/council", "[data-graph]"], ["/scenarios", "[data-lab=ready]"], ["/kazakhstan", "[data-kz-map]"], ["/methodology", "[data-experiment]"], ["/classic", "h1"]];
+const PAGES: [string, string][] = [["/", "[data-landing] h1"], ["/city", "[role=toolbar]"], ["/council", "[data-graph]"], ["/scenarios", "[data-lab=ready]"], ["/mayors", "[data-board=ready]"], ["/kazakhstan", "[data-kz-map]"], ["/methodology", "[data-experiment]"], ["/classic", "h1"]];
 async function pages(browser: Browser) {
   const queue = [390, 768, 1440, 1920].flatMap((width) => PAGES.map(([path, ready]) => ({ width, path, ready })));
   await Promise.all([0, 1].map(async () => {
@@ -52,12 +52,15 @@ async function pages(browser: Browser) {
       await page.context().close();
     }
   }));
-  ok("28 combinations of page and width: no overflow, axe");
+  ok(`${PAGES.length * 4} combinations of page and width: no overflow, axe`);
 }
+/** A new city asks how to play. */
+const freePlay = (page: Page) => page.locator("[data-start]").getByRole("button", { name: /^Free play/ }).click();
 
 async function city(browser: Browser) {
   const page = await open(browser, "/city", { name: "city" });
   await page.waitForSelector("[data-stage='2d']");
+  await freePlay(page);
   const businesses = Number(await page.locator("[data-businesses]").getAttribute("data-businesses"));
   if (businesses < 8) problems.push(`only ${businesses} businesses on the map`);
   const month = () => page.locator("time").first().innerText();
@@ -119,6 +122,74 @@ async function city(browser: Browser) {
   await page.context().close();
 }
 
+async function mayor(browser: Browser) {
+  const page = await open(browser, "/city", { name: "mayor" });
+  await page.locator("[data-start]").getByRole("button", { name: /^Become mayor/ }).click();
+  for (const name of [/^Reduce unemployment/, /^Clean the air/, /^Open six small businesses/]) await page.locator("dialog [data-pledges]").getByRole("button", { name }).click();
+  await axe(page, "promises");
+  await page.locator("dialog [data-office]").click();
+  await page.locator("[data-poll]").waitFor();
+  ok("a new city offers a term, three promises start it");
+  await page.locator("[data-requests]").getByRole("button", { name: "Show a site" }).first().click();
+  await page.locator("[data-confirm]:enabled").click();
+  await page.keyboard.press("Escape");
+  await page.locator("[data-requests]").getByText(/Under construction/).waitFor();
+  await page.getByRole("button", { name: "Construction", exact: true }).click();
+  await page.locator("[data-section=construction]").getByRole("button", { name: /^Shops/ }).click();
+  await page.getByRole("button", { name: "Suggest sites" }).click();
+  await page.locator("[data-inspector] li button").first().click();
+  await page.locator("[data-confirm]:enabled").click();
+  await page.keyboard.press("Escape");
+  ok("a request of residents and a shop are built on suggested sites");
+  await page.getByRole("button", { name: "Overview", exact: true }).click();
+  await page.locator("[data-advice] [data-weak]").first().locator("ul button").first().waitFor();
+  await page.waitForTimeout(400);
+  await axe(page, "advice");
+  ok("the city shows what is weak and what helps");
+  await page.getByRole("button", { name: "Move forward" }).click();
+  await page.getByRole("button", { name: "5 years", exact: true }).click();
+  const result = page.locator("[data-election]");
+  await result.waitFor();
+  assert.equal(await page.locator("time").first().innerText(), "Jan 2031");
+  await page.waitForTimeout(400);
+  await axe(page, "election");
+  await page.screenshot({ path: SHOTS + "/election.png" });
+  ok("the clock stops at the election");
+  // The table takes a name only
+  const forged = await page.context().request.post(url + "/api/v2/board", { headers: { "X-CityMind": "1" }, data: { name: "Browser check", score: 99999 } });
+  assert.equal(forged.status(), 400);
+  await result.locator("[data-publish] input").fill("Browser check");
+  await result.locator("[data-publish] button").click();
+  await result.getByText(/^Place \d+/).waitFor();
+  await result.locator("[data-share]").click();
+  await page.waitForFunction(() => document.querySelector<HTMLInputElement>("[data-link]")?.value);
+  const link = await page.locator("[data-link]").inputValue();
+  await page.goto(url + "/mayors");
+  await page.locator("[data-mine]", { hasText: "Browser check" }).waitFor();
+  await axe(page, "table of mayors");
+  ok("the server confirms the result by playing the term again");
+  const guest = await open(browser, new URL(link).pathname, { name: "guest", viewport: { width: 390, height: 844 } });
+  await guest.locator("[data-visit]").waitFor();
+  assert.match(await guest.locator("[data-visit] header").innerText(), /Jan 2031/);
+  assert.equal(await guest.getByRole("button", { name: "Build", exact: true }).count(), 0);
+  await guest.waitForTimeout(400);
+  await axe(guest, "shared city");
+  await guest.getByRole("link", { name: "Play" }).click();
+  await guest.locator("[data-start]").waitFor();
+  assert.equal(await guest.locator("time").first().innerText(), "Jan 2027");
+  await guest.context().close();
+  ok("the link shows the city to another visitor, who keeps an own one");
+  await page.getByRole("button", { name: "Remove my result" }).click();
+  await page.locator("[data-mine]").waitFor({ state: "detached" });
+  await page.goto(url + "/city");
+  await result.getByRole("button", { name: "Continue without elections" }).click();
+  await page.getByRole("button", { name: "Move forward" }).click();
+  await page.getByRole("button", { name: "1 month", exact: true }).click();
+  assert.equal(await page.locator("time").first().innerText(), "Feb 2031");
+  ok("the result can be removed and the city goes on without elections");
+  await page.context().close();
+}
+
 async function council(browser: Browser) {
   const page = await open(browser, "/council", { name: "council" });
   await page.getByRole("textbox").first().fill("I have $50 million. How can I reduce unemployment without increasing air pollution?");
@@ -165,6 +236,7 @@ async function scene(browser: Browser) {
   await page.getByRole("button", { name: "Launch Simulation" }).first().click();
   await page.waitForURL("**/city");
   await page.waitForSelector("main:not([data-entering]) [role=toolbar]");
+  await freePlay(page);
   assert.equal(await page.locator("canvas[data-first]").count(), 1);
   ok("the front page and the city share one WebGL scene");
   const stats = async () => { await page.evaluate(() => { delete (window as { __citymind?: unknown }).__citymind; }); await page.waitForFunction(() => "__citymind" in window, undefined, { timeout: 30_000 }); return page.evaluate(() => (window as unknown as { __citymind: Stats }).__citymind); };
@@ -208,7 +280,7 @@ async function classic(browser: Browser) {
   await page.context().close();
 }
 
-const GROUPS = { pages, city, council, scene, classic };
+const GROUPS = { pages, city, mayor, council, scene, classic };
 async function main() {
   const names = process.argv.slice(2).filter((x): x is keyof typeof GROUPS => x in GROUPS), chosen = names.length ? names : (Object.keys(GROUPS) as (keyof typeof GROUPS)[]);
   mkdirSync(SHOTS, { recursive: true });

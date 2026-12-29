@@ -4,7 +4,7 @@
  * Money is in $M, energy in MW, pollution in index points.
  */
 export const KINDS = [
-  "house", "apartments", "tower", "office", "skyscraper", "techpark", "factory", "warehouse", "mall",
+  "house", "apartments", "tower", "office", "skyscraper", "techpark", "factory", "warehouse", "mall", "shops", "diner", "fuel", "carwash",
   "school", "university", "clinic", "hospital", "police", "fire", "transit", "park", "solar",
   "powerplant", "recycling", "government", "road",
 ] as const;
@@ -31,6 +31,10 @@ export interface KindSpec {
   radius: number;
   /** people served (health, education, safety) or daily trips (transit) */
   capacity: number;
+  /** small business: rent for the city in $M a month at full turnover, customers it needs for that, trips a day it attracts */
+  income: number;
+  need: number;
+  trips: number;
 }
 
 const spec = (
@@ -38,7 +42,7 @@ const spec = (
   rest: Partial<KindSpec> = {},
 ): KindSpec => ({
   category, size, height, cost, upkeep, months,
-  housing: 0, jobs: 0, sector: "public", energy: 0, pollution: 0, radius: 0, capacity: 0, ...rest,
+  housing: 0, jobs: 0, sector: "public", energy: 0, pollution: 0, radius: 0, capacity: 0, income: 0, need: 0, trips: 0, ...rest,
 });
 
 export const CATALOG: Record<Kind, KindSpec> = {
@@ -51,6 +55,10 @@ export const CATALOG: Record<Kind, KindSpec> = {
   factory: spec("business", [4, 3], [1.2, 1.9], 42, 0, 12, { jobs: 2400, sector: "industry", energy: 9, pollution: 9 }),
   warehouse: spec("business", [4, 3], [0.9, 1.3], 15, 0, 6, { jobs: 600, sector: "industry", energy: 0.8, pollution: 1.5 }),
   mall: spec("business", [4, 4], [1.1, 1.7], 38, 0, 10, { jobs: 1500, sector: "commerce", energy: 3, pollution: 1 }),
+  shops: spec("business", [3, 2], [0.5, 0.5], 10, 0, 4, { jobs: 240, sector: "commerce", energy: 0.4, income: 0.18, need: 14_000, trips: 1100 }),
+  diner: spec("business", [3, 3], [0.5, 0.5], 9, 0, 4, { jobs: 190, sector: "commerce", energy: 0.4, income: 0.17, need: 24_000, trips: 1500 }),
+  fuel: spec("business", [3, 3], [0.5, 0.5], 14, 0, 5, { jobs: 60, sector: "commerce", energy: 0.3, pollution: 1.5, income: 0.34, need: 34_000, trips: 2600 }),
+  carwash: spec("business", [3, 3], [0.5, 0.5], 8, 0, 3, { jobs: 70, sector: "commerce", energy: 0.4, income: 0.16, need: 28_000, trips: 900 }),
   school: spec("services", [3, 3], [0.9, 1.4], 24, 0.22, 10, { jobs: 110, energy: 0.4, radius: 16, capacity: 14000 }),
   university: spec("services", [5, 4], [1.5, 2.6], 110, 0.9, 24, { jobs: 900, energy: 3, radius: 60, capacity: 36000 }),
   clinic: spec("services", [2, 2], [0.9, 1.3], 13, 0.2, 6, { jobs: 90, energy: 0.3, radius: 14, capacity: 15000 }),
@@ -66,6 +74,10 @@ export const CATALOG: Record<Kind, KindSpec> = {
   road: spec("infrastructure", [1, 1], [0, 0], 0.9, 0.004, 2),
 };
 
+/** Small businesses take customers from the streets, so their front looks at a road. */
+export const BUSINESS = ["shops", "diner", "fuel", "carwash"] as const;
+export type Business = (typeof BUSINESS)[number];
+export const isBusiness = (kind: Kind): kind is Business => (BUSINESS as readonly Kind[]).includes(kind);
 export const BUILDABLE = KINDS.filter((k) => k !== "road");
 export const MAX_LEVEL = 3;
 /** Every level adds half of the original capacity and costs a share of the original price. */

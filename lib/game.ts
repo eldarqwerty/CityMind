@@ -23,6 +23,8 @@ interface Game {
   speed: Speed;
   pauseOnEvents: boolean;
   slots: SlotInfo[];
+  /** true while a city of somebody else is on the screen: it can be looked at, not changed */
+  visiting: boolean;
   toasts: Toast[];
   boot: () => Promise<void>;
   /** Applies a command at once and sends it to the server. Returns the reason when the rules forbid it. */
@@ -32,6 +34,11 @@ interface Game {
   settle: () => Promise<boolean>;
   /** Takes a state that the server has just stored. */
   adopt: (r: { version: number; state: CityState }) => void;
+  /** Shows a shared city. The own one waits and is never overwritten by it. */
+  visit: (state: CityState) => Promise<void>;
+  leave: () => void;
+  /** Stores a copy of the city for everybody with the link. Returns the address. */
+  share: () => Promise<string | null>;
   toast: (tone: Toast["tone"], key: string, params?: Toast["params"]) => void;
   dismiss: (id: number) => void;
   newCity: (seed: number, name: string) => Promise<void>;
@@ -54,6 +61,8 @@ export async function api<T>(path: string, method = "GET", data?: unknown): Prom
 }
 const away = (e: unknown) => e instanceof ApiError && (e.status === 0 || e.status >= 500);
 
+interface Own { state: CityState | null; version: number; status: SaveStatus }
+let own: Own | null = null, booting: Promise<void> | null = null;
 let queue: Pending[] = [], sending = false, timer: ReturnType<typeof setTimeout> | undefined, mirrorTimer: ReturnType<typeof setTimeout> | undefined, retry = 0, toastId = 0, forked = false;
 /** Commands of one request; months that pass without decisions are merged before they are sent. */
 function enqueue(command: Command) {
@@ -65,15 +74,16 @@ function enqueue(command: Command) {
 let inFlight = 0;
 
 export const useGame = create<Game>()((set, get) => {
+  const mine = (): Own => own ?? get();
   const mirror = () => {
     clearTimeout(mirrorTimer);
-    mirrorTimer = setTimeout(() => { const { state, version } = get(); if (state) void idbSet("city", { version, state, queue, forked } satisfies Mirror); }, 400);
+    mirrorTimer = setTimeout(() => { const { state, version } = mine(); if (state) void idbSet("city", { version, state, queue, forked } satisfies Mirror); }, 400);
   };
   const schedule = (ms: number) => { clearTimeout(timer); timer = setTimeout(() => void flush(), ms); };
   const adopt = (r: { version: number; state: CityState }, patch: Partial<Game> = {}) => { queue = []; forked = false; set({ state: r.state, version: r.version, status: "saved", ...patch }); mirror(); };
 
   async function flush(): Promise<void> {
-    if (sending || !(queue.length || forked)) return;
+    if (own || sending || !(queue.length || forked)) return;
     sending = true;
     if (forked) {
       const state = get().state!;
@@ -113,24 +123,25 @@ export const useGame = create<Game>()((set, get) => {
   if (typeof window !== "undefined") {
     addEventListener("online", () => schedule(100));
     // Unsent commands are kept in IndexedDB when the page closes
-    addEventListener("pagehide", () => { const { state, version } = get(); if (state) void idbSet("city", { version, state, queue, forked } satisfies Mirror); });
+    addEventListener("pagehide", () => { const { state, version } = mine(); if (state) void idbSet("city", { version, state, queue, forked } satisfies Mirror); });
     document.addEventListener("visibilitychange", () => { if (document.hidden) schedule(0); });
   }
   const localSlots = async () => (await idbGet<LocalSlot[]>("slots")) ?? [];
 
   return {
-    state: null, version: 0, status: "saved", ai: false, speed: 0, pauseOnEvents: true, slots: [], toasts: [],
-    boot: async () => {
+    state: null, version: 0, status: "saved", ai: false, speed: 0, pauseOnEvents: true, slots: [], visiting: false, toasts: [],
+    boot: () => (booting ??= (async () => {
       if (get().state) return;
       const local = await idbGet<Mirror>("city");
       try {
         const r = await api<{ version: number; state: CityState; ai: boolean }>("city");
         set({ ai: r.ai });
+        // A copy of an earlier version of the game is brought to the current format
         if (local?.forked) { forked = true; set({ state: parseState(local.state), version: r.version, status: "saving" }); schedule(0); return; }
         // Commands made offline are replayed when nobody changed the city in between
         if (local?.queue?.length && local.version === r.version && local.state.seed === r.state.seed) {
           queue = local.queue;
-          set({ state: local.state, version: r.version, status: "saving" });
+          set({ state: parseState(local.state), version: r.version, status: "saving" });
           schedule(0);
         } else adopt(r);
       } catch {
@@ -140,25 +151,50 @@ export const useGame = create<Game>()((set, get) => {
         set({ state, version: local?.version ?? 0, status: "offline" });
         schedule(15_000);
       }
-    },
+    })().finally(() => { booting = null; })),
     dispatch: (command) => {
-      const { state, pauseOnEvents, speed } = get();
-      if (!state) return "unknown";
+      const { state, pauseOnEvents, speed, visiting } = get();
+      if (!state || visiting) return "unknown";
       const r = reduce(state, command);
-      if (!r.ok) return r.error;
+      if (!r.ok) {
+        // After an election the clock waits for the decision of the player
+        if (command.type === "advance") { set({ speed: 0 }); get().toast("info", "err." + r.error); }
+        return r.error;
+      }
+      const voted = (r.state.mayor?.results.length ?? 0) > (state.mayor?.results.length ?? 0);
       const started = r.state.events.filter((e) => !state.events.some((x) => x.uid === e.uid));
       enqueue(command);
-      set({ state: r.state, ...(started.length && pauseOnEvents && speed ? { speed: 0 } : {}) });
+      set({ state: r.state, ...(speed && (voted || (started.length && pauseOnEvents)) ? { speed: 0 } : {}) });
       mirror();
       if (get().status !== "offline") schedule(command.type === "advance" ? 1600 : 150);
       return null;
     },
-    setSpeed: (speed) => set({ speed }),
+    setSpeed: (speed) => set((s) => (s.visiting ? {} : { speed })),
     settle: async () => {
       for (let i = 0; i < 80 && (queue.length || forked || sending) && get().status !== "offline"; i++) { if (sending) await new Promise((r) => setTimeout(r, 100)); else await flush(); }
       return get().status === "saved" && !queue.length && !forked;
     },
     adopt: (r) => adopt(r),
+    visit: async (state) => {
+      await booting;
+      // An answer that is still on its way belongs to the own city
+      while (sending) await new Promise((r) => setTimeout(r, 50));
+      const { state: before, version, status } = get();
+      if (!own) { own = { state: before, version, status }; clearTimeout(timer); }
+      set({ state, visiting: true, speed: 0 });
+    },
+    leave: () => {
+      if (!own) return;
+      const back = own;
+      own = null;
+      set({ ...back, visiting: false, speed: 0 });
+      if (!back.state) void get().boot(); else if (queue.length || forked) schedule(100);
+    },
+    share: async () => {
+      if (get().visiting) return location.href;
+      if (!(await get().settle())) return null;
+      try { return `${location.origin}/s/${(await api<{ id: string }>("share", "POST", {})).id}`; } catch { return null; }
+    },
     toast: (tone, key, params) => { const id = ++toastId; set((s) => ({ toasts: [...s.toasts.slice(-2), { id, tone, key, params }] })); setTimeout(() => get().dismiss(id), 5200); },
     dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
     newCity: async (seed, name) => {

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ChevronDown, Layers, Lock, Plus, X } from "lucide-react";
@@ -21,13 +21,13 @@ import { Button, cn, IconButton, Segmented, Slider, Sparkline } from "../ui";
 import { CommandEffects } from "./Effects";
 import { run } from "./Inspector";
 import { KIND_ICON } from "./kinds";
+import { MayorPanel } from "./Mayor";
+import { Advice, Requests } from "./Advice";
+import { Block, Draft } from "./shared";
 import { SettingsPanel } from "./Settings";
 
 const TrendChart = dynamic(() => import("../ui/TrendChart"), { ssr: false, loading: () => <div className="h-[180px]" /> });
 
-function Block({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
-  return <section className="border-t px-4 py-4 first:border-t-0"><div className="mb-2.5 flex items-center justify-between gap-2"><h3 className="text-sm">{title}</h3>{action}</div>{children}</section>;
-}
 function Metrics({ state, keys }: { state: CityState; keys: RowKey[] }) {
   const { t, f } = useT();
   return (
@@ -74,17 +74,6 @@ function Taxes({ state }: { state: CityState }) {
     </div>
   );
 }
-/** A change is applied only after the reader has seen its short and long forecast. */
-function Draft({ state, command, onDone }: { state: CityState; command: Parameters<typeof run>[0]; onDone: () => void }) {
-  const { t } = useT();
-  return (
-    <div className="sheet grid gap-3 rounded-md border border-blue/50 bg-bg2 p-3">
-      <CommandEffects state={state} command={command} months={12} /><CommandEffects state={state} command={command} months={60} />
-      <div className="flex gap-2"><Button tone="primary" className="flex-1" onClick={() => { run(command); onDone(); }}>{t("ui.apply")}</Button><Button onClick={onDone}>{t("ui.cancel")}</Button></div>
-    </div>
-  );
-}
-
 /* ---------- Programmes ---------- */
 function PolicyRow({ state, p }: { state: CityState; p: Policy }) {
   const { t, f } = useT();
@@ -133,7 +122,7 @@ function PolicyList({ state, ids }: { state: CityState; ids?: string[] }) {
 }
 
 /* ---------- Economy ---------- */
-const INCOME: (keyof Ledger)[] = ["incomeTax", "businessTax", "propertyTax", "other"];
+const INCOME: (keyof Ledger)[] = ["incomeTax", "businessTax", "propertyTax", "other", "trade"];
 const COST: (keyof Ledger)[] = ["services", "upkeep", "policies", "administration", "energyImport", "interest", "capital", "emergency"];
 function BudgetTable({ state }: { state: CityState }) {
   const { t, f } = useT();
@@ -219,6 +208,8 @@ function Overview({ state }: { state: CityState }) {
   const { t, f } = useT();
   return (
     <>
+      <Block title={t("advice.title")}><Advice state={state} /></Block>
+      {state.requests.length ? <Block title={t("request.title")}><Requests state={state} /></Block> : null}
       <Block title={t("overview.metrics")}><Metrics state={state} keys={["gdp", "unemployment", "satisfaction", "air", "education", "healthcare", "traffic", "infrastructure"]} /></Block>
       <Block title={t("overview.events")}><Events state={state} /></Block>
       <Block title={t("overview.news")}><ol className="grid gap-2">{state.news.slice(0, 8).map((n, i) => <li key={i} className="grid grid-cols-[66px_1fr] gap-2 text-[13px]"><span className="num text-xs leading-5 text-muted">{f.date(n.month)}</span><span className={n.tone === "bad" ? "text-[#fca5a5]" : "text-soft"}>{newsText(n, t, f)}</span></li>)}</ol></Block>
@@ -275,7 +266,7 @@ export function SectionPanel() {
   return (
     <section key={section} aria-labelledby="section-title" data-section={section} className="sheet scroll absolute z-10 bg-[#0b1018]/94 backdrop-blur-xl md:top-[53px] md:bottom-0 md:left-[var(--rail,52px)] md:w-[356px] md:border-r max-md:inset-x-0 max-md:bottom-[58px] max-md:max-h-[62svh] max-md:rounded-t-lg max-md:border-t">
       <div className="sticky top-0 z-10 flex items-center justify-between bg-[#0b1018] px-4 py-2.5"><h2 ref={heading} id="section-title" tabIndex={-1} className="text-base outline-none">{t("section." + section)}</h2><IconButton label={t("ui.close")} className="-mr-2" onClick={() => set({ section: null })}><X size={17} /></IconButton></div>
-      {section === "overview" ? <Overview state={state} /> : section === "construction" ? <ConstructionPanel state={state} /> : section === "economy" ? <Economy state={state} /> : section === "history" ? <HistoryPanel state={state} />
+      {section === "overview" ? <Overview state={state} /> : section === "mayor" ? <MayorPanel state={state} /> : section === "construction" ? <ConstructionPanel state={state} /> : section === "economy" ? <Economy state={state} /> : section === "history" ? <HistoryPanel state={state} />
         : section === "settings" ? <SettingsPanel /> : section === "council" || section === "scenarios" ? <LinkPanel id={section} /> : <Topic state={state} id={section} />}
     </section>
   );

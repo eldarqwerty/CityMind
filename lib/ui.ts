@@ -10,7 +10,7 @@ export type CameraCommand =
   | { type: "focus"; x: number; z: number; distance: number }
   | { type: "reset" | "top" | "iso" | "home" }
   | { type: "zoom" | "rotate"; by: number };
-export const SECTIONS = ["overview", "construction", "economy", "population", "transport", "environment", "services", "council", "scenarios", "history", "settings"] as const;
+export const SECTIONS = ["overview", "mayor", "construction", "economy", "population", "transport", "environment", "services", "council", "scenarios", "history", "settings"] as const;
 export type Section = (typeof SECTIONS)[number];
 /** Proposed, not yet built objects shown as holograms on the map. */
 export interface Ghost { kind: Kind; x: number; z: number; w: number; d: number; rot: number }
@@ -39,6 +39,8 @@ interface UI {
   /** question prepared for the council by another panel */
   draft: string;
   tier: "low" | "medium" | "high";
+  /** the card with next steps on the map */
+  hints: boolean;
   set: (patch: Partial<Omit<UI, "set" | "fly" | "pickTool" | "cancel">>) => void;
   fly: (command: CameraCommand) => void;
   pickTool: (tool: Kind | null) => void;
@@ -47,7 +49,7 @@ interface UI {
 export const useUI = create<UI>()((set, get) => ({
   selection: null, hover: null, tool: null, rot: 0, cell: null, pinned: null, roadStart: null, layer: null,
   light: "sunset", quality: "auto", view: "3d", webgl: true, chrome: true, entering: false, section: null, camera: null, ghosts: [],
-  assistant: false, draft: "", tier: "high",
+  assistant: false, draft: "", tier: "high", hints: true,
   set: (patch) => set(patch),
   fly: (command) => set({ camera: { ...command, n: (get().camera?.n ?? 0) + 1 } }),
   pickTool: (tool) => set({ tool, rot: 0, pinned: null, roadStart: null, cell: null, selection: null, hover: null }),
@@ -71,10 +73,11 @@ export function loadPrefs() {
     if (["day", "sunset", "night", "auto"].includes(p.light)) patch.light = p.light;
     if (["low", "medium", "high", "auto"].includes(p.quality)) patch.quality = p.quality;
     if (["3d", "2d"].includes(p.view)) patch.view = p.view;
+    if (p.hints === false) patch.hints = false;
     useUI.setState(patch);
   } catch { /* defaults stay in place when storage is blocked */ }
   return useUI.subscribe((s, prev) => {
-    if (s.light === prev.light && s.quality === prev.quality && s.view === prev.view) return;
-    try { localStorage.setItem(KEY, JSON.stringify({ light: s.light, quality: s.quality, view: s.view })); } catch { /* ignore */ }
+    if (s.light === prev.light && s.quality === prev.quality && s.view === prev.view && s.hints === prev.hints) return;
+    try { localStorage.setItem(KEY, JSON.stringify({ light: s.light, quality: s.quality, view: s.view, hints: s.hints })); } catch { /* ignore */ }
   });
 }

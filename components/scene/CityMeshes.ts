@@ -3,6 +3,7 @@ import { D, W, type Layout } from "@/sim/layout";
 import { hash01 } from "@/sim/rng";
 import { facadeMaterial, sharedGeometries } from "./materials";
 import { FAR, kindAt, leafColor, planted, spots, Tree, treeMaterial, type Spot } from "./nature/trees";
+import { isBusiness } from "@/sim/catalog";
 import { partsFor, type Geo, type Part, type SceneBuilding } from "./parts";
 
 const NX = 5, NZ = 4;
@@ -48,13 +49,16 @@ export class CityMeshes {
       this.empty(chunk.main);
       this.empty(chunk.detail);
       const buckets = new Map<string, { part: Part; b: SceneBuilding }[]>();
-      for (const b of lists[i])
+      for (const b of lists[i]) {
+        // Finished businesses have detailed models with cars and people, see street/shops.ts
+        if (isBusiness(b.kind) && b.progress >= 1) continue;
         for (const part of partsFor(b)) {
           const id = part.geo + (part.detail ? "+" : "");
           let list = buckets.get(id);
           if (!list) buckets.set(id, (list = []));
           list.push({ part, b });
         }
+      }
       for (const [id, list] of buckets) {
         const detail = id.endsWith("+");
         const geo = (detail ? id.slice(0, -1) : id) as Geo;

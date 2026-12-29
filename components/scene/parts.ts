@@ -157,6 +157,11 @@ export function partsFor(b: SceneBuilding): Part[] {
       add("cyl", 0, h, -0.45, 1.5, 0.28, 1.5, 0x9fd0e2); vents(-1.2, h, -0.5, 0.9, 1.8, 3); vents(1.2, h, -0.5, 0.9, 1.8, 3);
       break;
     }
+    // Shown while a site is chosen and as the outline of a selection. The finished building is drawn by street/shops.ts
+    case "shops": for (let i = -1; i <= 1; i++) { box(i, 0, -0.15, 0.94, h, 1.1, WALLS[i + 1], Style.Bands); box(i, h * 0.55, 0.48, 0.9, 0.06, 0.24, ROOFS[i + 1]); } break;
+    case "diner": box(0.2, 0, -0.1, 1.5, h, 1.1, WALLS[0], Style.Bands); box(0.2, h, -0.1, 1.6, 0.08, 1.2, 0xdd3520); break;
+    case "fuel": box(0, h * 1.05, 0.15, 2.2, 0.1, 1.3, 0x0c2948); for (const s of [-0.7, 0.7]) box(s, 0, 0.15, 0.1, h * 1.05, 0.1, CONCRETE); box(0, 0, -0.95, 1.6, h * 0.8, 0.6, WHITE, Style.Bands); break;
+    case "carwash": box(0, 0, -0.45, 1.8, h, 0.7, 0x0d69cb, Style.Bands); box(0, h, -0.45, 1.9, 0.07, 0.8, WHITE); break;
     case "school": {
       box(0, 0, -0.9, 2.7, h, 0.8, 0xe8d9ae, Style.Residential); box(-1, 0, 0.1, 0.7, h * 0.8, 1.3, 0xe8d9ae, Style.Residential);
       box(0, h, -0.9, 2.76, 0.07, 0.86, 0xb5683e); box(0.4, 0.03, 0.55, 1.6, 0.03, 1.35, 0x4d8a5b); box(0.4, 0.05, 0.55, 0.03, 0.03, 1.3, WHITE, 0, true);

@@ -40,12 +40,12 @@
     "single": {
       "cases": 40,
       "empty": 0,
-      "cost": 45.4,
-      "goalGain": 15.81,
+      "cost": 47.15,
+      "goalGain": 15.84,
       "scoreGain": -0.5,
-      "harmed": 3.56,
+      "harmed": 3.66,
       "debt": 0.33,
-      "ms": 868
+      "ms": 2152
     },
     "council": {
       "cases": 40,
@@ -55,7 +55,7 @@
       "scoreGain": 0.74,
       "harmed": 2.29,
       "debt": 0.18,
-      "ms": 2325
+      "ms": 5554
     }
   },
   "paired": {
@@ -78,19 +78,19 @@
     },
     "single": {
       "goalGain": {
-        "mean": -7.37,
+        "mean": -7.39,
         "low": -9.59,
-        "high": -5
+        "high": -5.05
       },
       "scoreGain": {
-        "mean": 1.23,
-        "low": 1,
+        "mean": 1.24,
+        "low": 1.01,
         "high": 1.46
       },
       "harmed": {
-        "mean": -1.27,
-        "low": -1.68,
-        "high": -0.82
+        "mean": -1.36,
+        "low": -1.69,
+        "high": -1.03
       }
     }
   },
@@ -102,7 +102,7 @@
         "harmed": 5.47
       },
       "single": {
-        "goalGain": 30.65,
+        "goalGain": 30.74,
         "scoreGain": -0.5,
         "harmed": 5.41
       },
@@ -153,9 +153,9 @@
         "harmed": 2.84
       },
       "single": {
-        "goalGain": 11.35,
-        "scoreGain": -0.91,
-        "harmed": 3.09
+        "goalGain": 11.36,
+        "scoreGain": -0.93,
+        "harmed": 3.5
       },
       "council": {
         "goalGain": 7.38,
@@ -170,9 +170,9 @@
         "harmed": 3.72
       },
       "single": {
-        "goalGain": 11.86,
-        "scoreGain": -1.43,
-        "harmed": 3.5
+        "goalGain": 11.87,
+        "scoreGain": -1.44,
+        "harmed": 3.56
       },
       "council": {
         "goalGain": 5.96,

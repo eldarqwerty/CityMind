@@ -11,7 +11,7 @@ import { PageHeader } from "../PageHeader";
 import { TableBox } from "../ui";
 import { Backtest } from "./Backtest";
 
-const PARTS = ["model", "equations", "assumptions", "council", "scenarios", "backtest", "experiment", "sources", "limits", "repeat"] as const;
+const PARTS = ["model", "equations", "assumptions", "council", "scenarios", "backtest", "experiment", "sources", "mayor", "limits", "repeat"] as const;
 const C = CONFIG;
 /** The numbers are read from the configuration of the running model, so the page cannot fall behind the code. */
 const EQUATIONS: { id: string; lines: string[] }[] = [
@@ -57,6 +57,7 @@ export function MethodPage() {
             <details><summary className="text-[13px] text-cyan">{t("exp.byGoal")}</summary><TableBox label={t("exp.byGoal")} className="mt-2"><table className="w-full min-w-[560px] text-[13px]"><thead className="text-xs text-muted"><tr><th className="py-1.5 text-left font-normal">{t("lab.priority")}</th>{METHODS.map((m) => <th key={m} className="px-2 text-right font-normal">{t("exp." + m)}</th>)}</tr></thead><tbody>{Object.entries(byGoal).map(([g, r]) => <tr key={g} className="border-t"><th scope="row" className="py-1.5 text-left font-normal">{t("goal." + g)}</th>{METHODS.map((m) => <td key={m} className="num px-2 text-right">{f.delta(r[m].goalGain)} / {f.delta(r[m].scoreGain)}</td>)}</tr>)}</tbody></table><p className="mt-1.5 text-xs text-muted">{t("exp.cell")}</p></TableBox></details>
             {text("exp.caveats")}</Part>
           <Part id="sources">{text("method.sources.text")}</Part>
+          <Part id="mayor">{text("method.mayor.text")}<Link href="/mayors" className="w-fit text-cyan hover:underline">{t("board.open")}</Link></Part>
           <Part id="limits"><ul className="grid max-w-[70ch] list-disc gap-2 pl-5 marker:text-muted">{t("method.limits.text").split("\n").map((x) => <li key={x}>{x}</li>)}</ul></Part>
           <Part id="repeat">{text("method.repeat.text")}<pre className="scroll rounded-md border bg-bg2 p-3 font-mono text-[12.5px]">{"npm test\nnpm run experiment\nnpm run test:db"}</pre></Part>
         </div>

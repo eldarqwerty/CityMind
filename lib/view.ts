@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { advance } from "@/sim/engine";
 import { getLayout } from "@/sim/layout";
 import { LAYERS, layerColor, layerValue, type LayerId } from "@/sim/layers";
-import { checkBuild, checkRect, objects, originFor, footprint, roadCost, roadRect, type CityObject } from "@/sim/placement";
+import { checkBuild, checkRect, facing, objects, originFor, footprint, roadCost, roadRect, type CityObject } from "@/sim/placement";
 import type { SceneBuilding } from "@/components/scene/parts";
 import { col, ROW, type CityState, type RowKey } from "@/sim/types";
 import { useGame } from "./game";
@@ -42,9 +42,10 @@ export function usePlacement() {
       const check = checkRect(state, rect, roadCost(rect), "road");
       return { ghost: { kind: tool, ...rect, rot: 0 }, ok: !check.errors.length, bad: check.bad, errors: check.errors, cost: check.cost };
     }
-    const o = originFor(tool, at, rot);
-    const check = checkBuild(state, tool, o.x, o.z, rot);
-    return { ghost: { kind: tool, ...o, ...footprint(tool, rot), rot }, ok: !check.errors.length, bad: check.bad, errors: check.errors, cost: check.cost };
+    // Shops turn to the street by themselves
+    const turn = facing(state, tool, at, rot), o = originFor(tool, at, turn);
+    const check = checkBuild(state, tool, o.x, o.z, turn);
+    return { ghost: { kind: tool, ...o, ...footprint(tool, turn), rot: turn }, ok: !check.errors.length, bad: check.bad, errors: check.errors, cost: check.cost };
   }, [state, tool, rot, cell, pinned, roadStart]);
 }
 
