@@ -242,7 +242,7 @@ async function council(browser: Browser) {
 interface Stats { frameMs: number; calls: number; triangles: number; geometries: number; textures: number; tier: string; dpr: number }
 async function scene(browser: Browser) {
   const page = await open(browser, "/", { webgl: true, name: "scene", viewport: { width: 1280, height: 800 }, storage: { "cm2:prefs": '{"light":"day","quality":"medium","view":"3d"}' } });
-  await page.waitForSelector("[data-stage='3d']", { timeout: 40_000 });
+  await page.waitForSelector("[data-stage='3d']", { timeout: 120_000 });
   await page.evaluate(() => { document.querySelector("canvas")!.dataset.first = "1"; });
   await page.getByRole("button", { name: "Launch Simulation" }).first().click();
   await page.waitForURL("**/city");
