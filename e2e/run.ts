@@ -242,7 +242,7 @@ async function council(browser: Browser) {
 interface Stats { frameMs: number; calls: number; triangles: number; geometries: number; textures: number; tier: string; dpr: number }
 async function scene(browser: Browser) {
   const page = await open(browser, "/", { webgl: true, name: "scene", viewport: { width: 1280, height: 800 }, storage: { "cm2:prefs": '{"light":"day","quality":"medium","view":"3d"}' } });
-  await page.waitForSelector("[data-stage='3d']", { timeout: 120_000 });
+  await page.waitForSelector("[data-stage='3d']", { timeout: 40_000 });
   await page.evaluate(() => { document.querySelector("canvas")!.dataset.first = "1"; });
   await page.getByRole("button", { name: "Launch Simulation" }).first().click();
   await page.waitForURL("**/city");
@@ -334,7 +334,10 @@ async function main() {
   const started = Date.now();
   try {
     for (let i = 0; !REMOTE && i < 60; i++) { if (await fetch(url + "/api/health").then((r) => r.ok, () => false)) break; await new Promise((r) => setTimeout(r, 250)); }
-    await Promise.all(chosen.map((g) => GROUPS[g](browser).catch((e: Error) => { problems.push(`${g}: ${e.message.split("\n").slice(0, 4).join(" ")}`); })));
+    const run = (g: keyof typeof GROUPS) => GROUPS[g](browser).catch((e: Error) => { problems.push(`${g}: ${e.message.split("\n").slice(0, 4).join(" ")}`); });
+    // 3D without a GPU takes the whole processor, so this group runs after the others
+    await Promise.all(chosen.filter((g) => g !== "scene").map(run));
+    if (chosen.includes("scene")) await run("scene");
   } finally { await browser.close(); server?.kill(); rmSync(dir, { recursive: true, force: true }); }
   writeFileSync(SHOTS + "/e2e.json", JSON.stringify({ done, problems, measured }, null, 2));
   for (const p of problems) console.log("  FAIL " + p);
