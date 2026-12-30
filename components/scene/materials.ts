@@ -24,7 +24,11 @@ export function sharedGeometries() {
   const cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 14).translate(0, 0.5, 0);
   const cool = new THREE.LatheGeometry([[0.5, 0], [0.4, 0.35], [0.33, 0.68], [0.36, 1], [0.32, 1], [0.29, 0.7]].map(([x, y]) => new THREE.Vector2(x, y)), 18);
   const dome = new THREE.SphereGeometry(0.5, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2);
-  geometries = { box, prism, cyl, cool, dome, tree: leafyGeometry(), spruce: spruceGeometry() };
+  const cone = new THREE.ConeGeometry(0.5, 1, 14, 1, true).translate(0, 0.5, 0);
+  // Four sloping sides over a square
+  const hip = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1, true).rotateY(Math.PI / 4).translate(0, 0.5, 0).toNonIndexed();
+  hip.computeVertexNormals();
+  geometries = { cone, hip, box, prism, cyl, cool, dome, tree: leafyGeometry(), spruce: spruceGeometry() };
   return geometries;
 }
 

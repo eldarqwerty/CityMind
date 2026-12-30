@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { CATALOG, type Kind } from "@/sim/catalog";
+import { districtAt, groundAt, plotAt, type Plot } from "@/sim/land";
 import { at, Cell, D, W, type Layout, type Rect } from "@/sim/layout";
 import { useUI, type Ghost } from "@/lib/ui";
 import { sharedGeometries, uniforms } from "./materials";
@@ -90,6 +91,15 @@ export function Outline({ b, color }: { b: SceneBuilding; color: string }) {
   );
 }
 
+/** Border of a plot beside the city. */
+export function PlotFrame({ p }: { p: Plot }) {
+  return (
+    <lineSegments geometry={edges()} position={[p.x + p.w / 2 - W / 2, 0.03, p.z + p.d / 2 - D / 2]} scale={[p.w, 0.9, p.d]} renderOrder={4}>
+      <lineBasicMaterial color="#49c6ff" transparent opacity={0.95} depthTest={false} />
+    </lineSegments>
+  );
+}
+
 /** Service radius of the selected or planned object. */
 export function Reach({ x, z, radius, color = "#49c6ff" }: { x: number; z: number; radius: number; color?: string }) {
   return (
@@ -145,6 +155,11 @@ export function RouteLines({ layout }: { layout: Layout }) {
   });
 }
 
+/** What a click on open ground selects. */
+export function selectionAt(layout: Layout, x: number, z: number) {
+  const plot = plotAt(layout.seed, x, z);
+  return plot ? { type: "plot" as const, id: plot.id } : layout.cells[at(x, z)] === Cell.Water ? null : { type: "district" as const, id: districtAt(layout, x, z) };
+}
 /** Mouse and touch input: hover, select, and choosing a cell for construction. */
 export function Picker({ layout, buildings, onCell }: { layout: Layout; buildings: SceneBuilding[]; onCell: (cell: { x: number; z: number }) => void }) {
   const { camera, gl } = useThree();
@@ -158,7 +173,7 @@ export function Picker({ layout, buildings, onCell }: { layout: Layout; building
       ray.setFromCamera(v.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
       const ground = ray.ray.intersectPlane(plane, point);
       const x = ground ? Math.floor(point.x + W / 2) : -1, z = ground ? Math.floor(point.z + D / 2) : -1;
-      return { x, z, on: x >= 0 && z >= 0 && x < W && z < D };
+      return { x, z, on: !!ground && groundAt({ seed: layout.seed, land: [] }, x, z) !== "bounds" };
     };
     const building = () => {
       let best: SceneBuilding | null = null, near = Infinity;
@@ -199,8 +214,7 @@ export function Picker({ layout, buildings, onCell }: { layout: Layout; building
       if (ui.tool) { if (cell.on) live.current.onCell({ x: cell.x, z: cell.z }); return; }
       const b = building();
       if (b) ui.set({ selection: { type: "building", id: b.id } });
-      else if (cell.on && layout.cells[at(cell.x, cell.z)] !== Cell.Water) ui.set({ selection: { type: "district", id: layout.districtOf[at(cell.x, cell.z)] } });
-      else ui.set({ selection: null });
+      else ui.set({ selection: cell.on ? selectionAt(layout, cell.x, cell.z) : null });
     };
     const leave = () => { touches = 0; useUI.getState().set({ hover: null }); };
     const menu = (e: Event) => e.preventDefault();

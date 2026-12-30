@@ -7,8 +7,9 @@ import { isBusiness } from "@/sim/catalog";
 import { partsFor, type Geo, type Part, type SceneBuilding } from "./parts";
 
 const NX = 5, NZ = 4;
+/** Objects around the city belong to the nearest chunk. */
 const chunkOf = (x: number, z: number) =>
-  Math.min(NX - 1, Math.floor((x / W) * NX)) + NX * Math.min(NZ - 1, Math.floor((z / D) * NZ));
+  Math.max(0, Math.min(NX - 1, Math.floor((x / W) * NX))) + NX * Math.max(0, Math.min(NZ - 1, Math.floor((z / D) * NZ)));
 const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
 const GREY = new THREE.Color(0x4a5058);
 
@@ -53,6 +54,7 @@ export class CityMeshes {
         // Finished businesses have detailed models with cars and people, see street/shops.ts
         if (isBusiness(b.kind) && b.progress >= 1) continue;
         for (const part of partsFor(b)) {
+          if (part.move) continue;
           const id = part.geo + (part.detail ? "+" : "");
           let list = buckets.get(id);
           if (!list) buckets.set(id, (list = []));

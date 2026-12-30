@@ -205,7 +205,7 @@ export function Atmosphere({ far }: { far: number }) {
       <hemisphereLight ref={hemi} />
       <directionalLight ref={dir} castShadow={tier !== "low"} shadow-mapSize={tier === "high" ? [3072, 3072] : [1536, 1536]} shadow-bias={-0.0006} shadow-normalBias={0.05}
         key={tier}>
-        <orthographicCamera attach="shadow-camera" args={[-64, 64, 62, -62, 1, 190]} />
+        <orthographicCamera attach="shadow-camera" args={[-69, 69, 66, -66, 1, 200]} />
       </directionalLight>
     </>
   );

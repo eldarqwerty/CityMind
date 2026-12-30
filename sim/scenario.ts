@@ -1,7 +1,8 @@
 import { CATALOG, type Kind } from "./catalog";
 import { CONFIG, FUND_LIMITS, TAX_LIMITS, type Config } from "./config";
 import { advance, latest, reduce } from "./engine";
-import { at, getLayout } from "./layout";
+import { districtAt } from "./land";
+import { getLayout } from "./layout";
 import { findSites } from "./sites";
 import { col, type CityState, type DistrictState, type PlanItem, type RowKey } from "./types";
 
@@ -53,7 +54,7 @@ export function runStrategy(source: CityState, strategy: Strategy, months: numbe
       }
       if (r.state.cash < (strategy.reserve ?? 25) && r.state.cash < s.cash) return;
       s = r.state;
-      applied.push({ month: s.month, action, district: item.type === "build" ? getLayout(s.seed).districtOf[at(item.x, item.z)] : undefined });
+      applied.push({ month: s.month, action, district: item.type === "build" ? districtAt(getLayout(s.seed), item.x, item.z) : undefined });
       queue.shift();
     }
   };

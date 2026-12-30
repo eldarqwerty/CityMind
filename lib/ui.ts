@@ -3,7 +3,7 @@ import { create } from "zustand";
 import type { Kind } from "@/sim/catalog";
 import type { LayerId } from "@/sim/layers";
 
-export type Selection = { type: "building"; id: string } | { type: "district"; id: number };
+export type Selection = { type: "building"; id: string } | { type: "district"; id: number } | { type: "plot"; id: number };
 export type Light = "day" | "sunset" | "night" | "auto";
 export type Quality = "low" | "medium" | "high" | "auto";
 export type CameraCommand =

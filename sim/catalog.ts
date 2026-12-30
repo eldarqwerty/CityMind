@@ -6,10 +6,10 @@
 export const KINDS = [
   "house", "apartments", "tower", "office", "skyscraper", "techpark", "factory", "warehouse", "mall", "shops", "diner", "fuel", "carwash",
   "school", "university", "clinic", "hospital", "police", "fire", "transit", "park", "solar",
-  "powerplant", "recycling", "government", "road",
+  "powerplant", "recycling", "government", "oilwell", "mine", "quarry", "farm", "road",
 ] as const;
 export type Kind = (typeof KINDS)[number];
-export type Category = "housing" | "business" | "services" | "infrastructure";
+export type Category = "housing" | "business" | "resources" | "services" | "infrastructure";
 export type Sector = "industry" | "office" | "tech" | "commerce" | "public";
 
 export interface KindSpec {
@@ -31,7 +31,7 @@ export interface KindSpec {
   radius: number;
   /** people served (health, education, safety) or daily trips (transit) */
   capacity: number;
-  /** small business: rent for the city in $M a month at full turnover, customers it needs for that, trips a day it attracts */
+  /** small business: rent for the city in $M a month at full turnover, customers it needs for that, trips a day it attracts. Extraction: the share of the city at a normal price */
   income: number;
   need: number;
   trips: number;
@@ -71,6 +71,10 @@ export const CATALOG: Record<Kind, KindSpec> = {
   powerplant: spec("infrastructure", [5, 4], [1.8, 2.4], 98, 0.7, 20, { jobs: 260, sector: "industry", energy: -240, pollution: 12 }),
   recycling: spec("infrastructure", [4, 3], [1, 1.4], 34, 0.3, 12, { jobs: 180, energy: 1.2, pollution: -7, radius: 26 }),
   government: spec("services", [4, 3], [1.8, 2.6], 46, 0.4, 14, { jobs: 1000, energy: 1.5, radius: 20 }),
+  oilwell: spec("resources", [4, 4], [0.5, 0.5], 34, 0.08, 10, { jobs: 320, sector: "industry", energy: 2.5, pollution: 8, income: 1.15, trips: 700 }),
+  mine: spec("resources", [5, 4], [0.5, 0.5], 30, 0.07, 12, { jobs: 700, sector: "industry", energy: 4, pollution: 6, income: 0.92, trips: 900 }),
+  quarry: spec("resources", [5, 4], [0.5, 0.5], 17, 0.04, 7, { jobs: 260, sector: "industry", energy: 1.2, pollution: 4, income: 0.52, trips: 1300 }),
+  farm: spec("resources", [5, 4], [0.5, 0.5], 12, 0.03, 5, { jobs: 180, sector: "commerce", energy: 1, income: 0.33, trips: 300 }),
   road: spec("infrastructure", [1, 1], [0, 0], 0.9, 0.004, 2),
 };
 
@@ -78,6 +82,10 @@ export const CATALOG: Record<Kind, KindSpec> = {
 export const BUSINESS = ["shops", "diner", "fuel", "carwash"] as const;
 export type Business = (typeof BUSINESS)[number];
 export const isBusiness = (kind: Kind): kind is Business => (BUSINESS as readonly Kind[]).includes(kind);
+/** Extraction of raw materials, only on land outside the city with the right deposit. */
+export const RESOURCES = ["oilwell", "mine", "quarry", "farm"] as const;
+export type Resource = (typeof RESOURCES)[number];
+export const isResource = (kind: Kind): kind is Resource => (RESOURCES as readonly Kind[]).includes(kind);
 export const BUILDABLE = KINDS.filter((k) => k !== "road");
 export const MAX_LEVEL = 3;
 /** Every level adds half of the original capacity and costs a share of the original price. */

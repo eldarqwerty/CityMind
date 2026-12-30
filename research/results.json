@@ -45,7 +45,7 @@
       "scoreGain": -0.5,
       "harmed": 3.66,
       "debt": 0.33,
-      "ms": 2152
+      "ms": 1641
     },
     "council": {
       "cases": 40,
@@ -55,7 +55,7 @@
       "scoreGain": 0.74,
       "harmed": 2.29,
       "debt": 0.18,
-      "ms": 5554
+      "ms": 4452
     }
   },
   "paired": {

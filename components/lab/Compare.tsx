@@ -14,7 +14,7 @@ function StateMap({ state, layer, label }: { state: CityState; layer: LayerId | 
   const layout = getLayout(state.seed), all = useMemo(() => sceneObjects(state), [state]);
   const buildings = useMemo(() => all.filter((o) => o.kind !== "road"), [all]), roads = useMemo(() => all.filter((o) => o.kind === "road"), [all]);
   const heat = layerView(state, layer, f);
-  return <CityMap2D interactive={false} layout={layout} buildings={buildings} roads={roads} congestion={metric(state, "traffic")} colors={heat.colors} districtValues={heat.values} routes={false} preview={null} districtNames={layout.districts.map((d) => t("district." + d.id))} onCell={() => {}} label={label} />;
+  return <CityMap2D interactive={false} layout={layout} land={state.land} buildings={buildings} roads={roads} congestion={metric(state, "traffic")} colors={heat.colors} districtValues={heat.values} routes={false} preview={null} districtNames={layout.districts.map((d) => t("district." + d.id))} onCell={() => {}} label={label} />;
 }
 export interface Option { id: string; name: string; state: CityState }
 /** Two futures of one city: a divider over one map or two maps next to each other. */

@@ -1,7 +1,8 @@
 import { BUILDABLE, CATALOG, type Kind } from "@/sim/catalog";
 import { FUND_LIMITS, TAX_LIMITS } from "@/sim/config";
 import { reduce } from "@/sim/engine";
-import { at, DISTRICT_IDS, getLayout } from "@/sim/layout";
+import { districtAt } from "@/sim/land";
+import { DISTRICT_IDS, getLayout } from "@/sim/layout";
 import { footprint } from "@/sim/placement";
 import { POLICIES, POLICY, unmet } from "@/sim/policies";
 import { findSites, GOAL_ROW, LOWER, normalised, type Goal } from "@/sim/scenario";
@@ -18,7 +19,7 @@ const POLICY_THEMES: Record<string, Theme[]> = {
   wasteReform: ["environment"], downtownRedevelopment: ["housing"], taxReduction: [], educationReform: ["education"], technologyPark: ["technology"], publicSafety: ["safety"], reforestation: ["environment"], diversification: ["industry", "technology"],
 };
 const KIND_THEMES: Partial<Record<Kind, Theme[]>> = {
-  factory: ["industry"], warehouse: ["industry"], school: ["education"], university: ["education", "technology"], clinic: ["healthcare"], hospital: ["healthcare"], transit: ["transport"], house: ["housing"], apartments: ["housing"], tower: ["housing"],
+  factory: ["industry"], oilwell: ["industry"], mine: ["industry"], quarry: ["industry"], farm: ["industry"], warehouse: ["industry"], school: ["education"], university: ["education", "technology"], clinic: ["healthcare"], hospital: ["healthcare"], transit: ["transport"], house: ["housing"], apartments: ["housing"], tower: ["housing"],
   park: ["environment"], recycling: ["environment"], solar: ["energy", "environment"], powerplant: ["energy"], techpark: ["technology"], police: ["safety"], fire: ["safety"],
 };
 const FUND_THEMES: Record<Fund, Theme[]> = { education: ["education"], healthcare: ["healthcare"], transit: ["transport"], environment: ["environment"], maintenance: ["maintenance"], housing: ["housing"], renewable: ["energy", "environment"], grants: ["industry", "technology"] };
@@ -81,15 +82,15 @@ export function search(w: Workbench, o: SearchOptions, start: PlanItem[] = []): 
 export const factText = (r: Delta): Text => ({ key: "council.fact", params: { name: { key: "row." + r.key }, change: { row: r.key, value: r.delta, delta: true } } });
 export const districtText = (i: number): Text => ({ key: "district." + DISTRICT_IDS[i] });
 export function stepText(i: PlanItem, city: CityState): Text {
-  if (i.type === "build") return { key: "council.step.build", params: { kind: { key: "kind." + i.kind }, district: districtText(getLayout(city.seed).districtOf[at(i.x, i.z)]) } };
+  if (i.type === "build") return { key: "council.step.build", params: { kind: { key: "kind." + i.kind }, district: districtText(districtAt(getLayout(city.seed), i.x, i.z)) } };
   if (i.type === "policy") return { key: "council.step.policy", params: { name: { key: "policy." + i.id } } };
   if (i.type === "fund") return { key: "council.step.fund", params: { name: { key: "fund." + i.key }, value: { money: i.value } } };
   if (i.type === "tax") return { key: "council.step.tax", params: { name: { key: "tax." + i.key }, value: Math.round(i.value * 1e4) / 100 } };
   return { key: "council.step.other" };
 }
 export function makeProposal(w: Workbench, id: string, title: Text, origin: Proposal["origin"], items: PlanItem[], goal: Goal, months: number): Proposal {
-  const { districtOf } = getLayout(w.city.seed);
-  const ghosts: Ghost[] = items.flatMap((i) => (i.type === "build" ? [{ kind: i.kind, x: i.x, z: i.z, ...footprint(i.kind, i.rot), rot: i.rot, district: districtOf[at(i.x, i.z)] }] : []));
+  const layout = getLayout(w.city.seed);
+  const ghosts: Ghost[] = items.flatMap((i) => (i.type === "build" ? [{ kind: i.kind, x: i.x, z: i.z, ...footprint(i.kind, i.rot), rot: i.rot, district: districtAt(layout, i.x, i.z) }] : []));
   return { id, title, origin, items, steps: items.map((i) => stepText(i, w.city)), ...price(items, w.city), ghosts, forecast: w.forecast(items, months, goal) };
 }
 

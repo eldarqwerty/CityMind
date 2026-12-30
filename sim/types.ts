@@ -20,7 +20,7 @@ export interface DistrictState {
   growthHousing: number; growthJobs: number;
 }
 export interface Ledger {
-  incomeTax: number; businessTax: number; propertyTax: number; other: number; trade: number;
+  incomeTax: number; businessTax: number; propertyTax: number; other: number; trade: number; resources: number;
   services: number; upkeep: number; policies: number; administration: number; energyImport: number; interest: number;
   capital: number; emergency: number;
 }
@@ -54,7 +54,7 @@ export type Row = number[];
 export const col = (row: Row, key: RowKey) => row[ROW.indexOf(key)];
 
 export interface CityState {
-  schema: 3;
+  schema: 4;
   name: string;
   seed: number;
   /** months since January 2027 */
@@ -63,6 +63,8 @@ export interface CityState {
   taxes: Record<Tax, number>;
   funds: Record<Fund, number>;
   policies: PolicyState[];
+  /** bought plots around the city, their numbers in the order of purchase */
+  land: number[];
   placed: Placed[];
   mods: Record<string, Mod>;
   districts: DistrictState[];
@@ -92,15 +94,17 @@ export type Command =
   | { type: "demolish"; id: string }
   | { type: "respond"; uid: string; option: string }
   | { type: "rename"; name: string }
+  /** buys a plot next to the city, the access road is part of the price */
+  | { type: "land"; plot: number }
   /** begins a term with three promises */
   | { type: "office"; pledges: PledgeId[] }
   /** goes on without elections */
   | { type: "retire" }
   /** a package accepted from the council: everything is applied or nothing */
-  | { type: "plan"; title: string; items: Exclude<Command, { type: "plan" } | { type: "advance" } | { type: "rename" } | { type: "office" } | { type: "retire" }>[] };
+  | { type: "plan"; title: string; items: Exclude<Command, { type: "plan" } | { type: "advance" } | { type: "rename" } | { type: "land" } | { type: "office" } | { type: "retire" }>[] };
 export type PlanItem = Extract<Command, { type: "plan" }>["items"][number];
 
 export type ErrorCode =
   | "bounds" | "water" | "road" | "occupied" | "protected" | "noRoad" | "funds" | "range" | "unknown" | "alreadyActive" | "notActive"
-  | "requirements" | "term" | "maxLevel" | "construction" | "demolished" | "roadShape" | "limit";
+  | "requirements" | "term" | "maxLevel" | "construction" | "demolished" | "roadShape" | "limit" | "notOwned" | "deposit";
 export type Result = { ok: true; state: CityState } | { ok: false; error: ErrorCode };

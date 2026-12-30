@@ -1,8 +1,9 @@
-import { CATALOG, demolishCost, isBusiness, levelFactor, upgradeCost, type Business, type Kind, type Sector } from "./catalog";
+import { CATALOG, demolishCost, isBusiness, isResource, levelFactor, upgradeCost, type Business, type Kind, type Resource, type Sector } from "./catalog";
 import { CONFIG, FUND_LIMITS, TAX_LIMITS, type Config } from "./config";
 import { EVENT, eventEffects, rollEvents } from "./events";
-import { DEFAULT_SEED, DISTRICT_IDS, getLayout, type DistrictId } from "./layout";
-import { canUpgrade, checkBuild, checkRect, footprint, objects, roadCost, upgradeMonths, type CityObject } from "./placement";
+import { accessRoads, cellKey, DEPOSIT_OF, DEPOSIT_UNITS, districtAt, groundAt, marketPrice, plotsOf, plotUnder } from "./land";
+import { Cell, DEFAULT_SEED, DISTRICT_IDS, getLayout, type DistrictId } from "./layout";
+import { canUpgrade, checkBuild, checkRect, footprint, objects, occupancy, roadCost, roadTest, upgradeMonths, type CityObject } from "./placement";
 import { neutral, POLICIES, POLICY, policyEffects, unmet, type FullEffects } from "./policies";
 import { hash01 } from "./rng";
 import { civic, takeOffice } from "./term";
@@ -28,7 +29,7 @@ const PROFILE: Record<DistrictId, { wealth: number; central: number }> = {
 interface Facility { capacity: number; x: number; z: number; radius: number; district: number }
 interface Inputs {
   housing: number[]; jobs: number[][]; energy: number; supply: number; solar: number; plantShare: number; upkeep: number;
-  parks: number[]; health: Facility[]; schools: Facility[]; university: number; safety: Facility[]; trips: number[]; shops: { district: number; kind: Business; size: number }[]; transit: Facility[]; recycling: Facility[];
+  parks: number[]; health: Facility[]; schools: Facility[]; university: number; safety: Facility[]; trips: number[]; shops: { district: number; kind: Business; size: number }[]; sites: { plot: number; kind: Resource; size: number }[]; transit: Facility[]; recycling: Facility[];
   sources: { x: number; z: number; value: number }[]; roads: number[]; newRoads: number;
 }
 type Need = "housing" | "jobs" | "health" | "schools" | "safety" | "transit";
@@ -39,7 +40,7 @@ function raw(list: CityObject[], seed: number, scale: Base["scale"] | null, cont
   const zero = () => Array<number>(N).fill(0);
   const v: Inputs = {
     housing: zero(), jobs: SECTORS.map(zero), energy: 0, supply: contract, solar: 0, plantShare: 0, upkeep: 0, parks: zero(), health: [], schools: [],
-    university: 0, trips: zero(), shops: [], safety: [], transit: [], recycling: [], sources: [], roads: layout.districts.map((d) => d.roads), newRoads: 0,
+    university: 0, trips: zero(), shops: [], sites: [], safety: [], transit: [], recycling: [], sources: [], roads: layout.districts.map((d) => d.roads), newRoads: 0,
   };
   for (const o of list) {
     const spec = CATALOG[o.kind], d = o.district;
@@ -57,6 +58,7 @@ function raw(list: CityObject[], seed: number, scale: Base["scale"] | null, cont
     const at = { x: o.x + o.w / 2, z: o.z + o.d / 2 };
     const site = (need: Need): Facility => ({ ...at, district: d, radius: spec.radius * Math.sqrt(f), capacity: spec.capacity * k(need) });
     if (isBusiness(o.kind)) { v.shops.push({ district: d, kind: o.kind, size: f }); v.trips[d] += spec.trips * f; }
+    if (isResource(o.kind)) { v.sites.push({ plot: plotUnder(seed, o)!.id, kind: o.kind, size: f }); v.trips[d] += spec.trips * f; }
     if (o.kind === "clinic" || o.kind === "hospital") v.health.push(site("health"));
     else if (o.kind === "school") v.schools.push(site("schools"));
     else if (o.kind === "university") v.university += f;
@@ -76,7 +78,7 @@ function baseOf(seed: number): Base {
   let base = bases.get(seed);
   if (!base) {
     const cfg = CONFIG;
-    const v = raw(objects({ seed, placed: [], mods: {}, month: 0 }), seed, null, 0, cfg);
+    const v = raw(objects({ seed, land: [], placed: [], mods: {}, month: 0 }), seed, null, 0, cfg);
     const total = (list: Facility[]) => sum(list.map((f) => f.capacity));
     const pop = cfg.start.population;
     const demand = pop * cfg.energy.perCapita + v.energy;
@@ -239,6 +241,9 @@ function transition(prev: CityState, cfg: Config, mode: Mode): CityState {
   const trade = sum(v.shops.map((q) => CATALOG[q.kind].income * q.size * turnover(q.kind, q.district)));
   const nearby = old.map((_, d) => Math.min(1, sum(v.shops.filter((q) => q.district === d && (q.kind === "shops" || q.kind === "diner")).map((q) => q.size * CATALOG[q.kind].need)) / Math.max(1, 2 * buyers[d])));
 
+  // Raw materials are sold at the price of the month. A deposit feeds a limited number of sites
+  const extracted = sum(v.sites.map((q) => CATALOG[q.kind].income * q.size * Math.min(1, DEPOSIT_UNITS / sum(v.sites.filter((x) => x.plot === q.plot).map((x) => x.size))) * marketPrice(s.seed, DEPOSIT_OF[q.kind], s.month, cfg.resources.swing)));
+
   // Household income, land value and satisfaction
   const wages = gdp * cfg.tax.wageShare;
   const wealth = DISTRICT_IDS.map((id) => PROFILE[id].wealth);
@@ -291,6 +296,7 @@ function transition(prev: CityState, cfg: Config, mode: Mode): CityState {
     propertyTax: r4((propertyValue * rate("property")) / 12),
     other: r4((P * t.feesPerCapita + sum(trips.map((x, d) => x * transitShare[d])) * t.farePerTrip) * (1 + fx.fees)),
     trade: r4(trade * wageLevel * (0.55 + 0.45 * confidence) * (1 + 0.5 * fx.fees)),
+    resources: r4(extracted * wageLevel),
     services: r4(spend.services), upkeep: r4(v.upkeep * wageLevel), policies: r4(spend.policies * wageLevel), administration: r4(cfg.spending.administration * scaleP * wageLevel),
     energyImport: r4(imported * cfg.spending.energyImport), interest: r4(prev.cash < 0 ? (-prev.cash * cfg.spending.interest) / 12 : 0),
     capital: r4(prev.open.capital), emergency: r4(prev.open.emergency),
@@ -305,7 +311,7 @@ function transition(prev: CityState, cfg: Config, mode: Mode): CityState {
   }
   let drawn = 0;
   const draft: CityState = { ...s, events, districts };
-  const revenue = r4(ledger.incomeTax + ledger.businessTax + ledger.propertyTax + ledger.other + ledger.trade);
+  const revenue = r4(ledger.incomeTax + ledger.businessTax + ledger.propertyTax + ledger.other + ledger.trade + ledger.resources);
   const operating = r4(ledger.services + ledger.upkeep + ledger.policies + ledger.administration + ledger.energyImport + ledger.interest);
   const airAvg = 100 - sum(pollution.map((x, d) => x * pop[d])) / P;
   const makeRow = (cash: number, emergency: number): Row => {
@@ -362,17 +368,17 @@ function parkCells(seed: number) {
 
 export function createCity(seed = DEFAULT_SEED, name = "Novaterra", cfg: Config = CONFIG): CityState {
   const base = baseOf(seed);
-  const homes = raw(objects({ seed, placed: [], mods: {}, month: 0 }), seed, base.scale, 0, cfg).housing;
+  const homes = raw(objects({ seed, land: [], placed: [], mods: {}, month: 0 }), seed, base.scale, 0, cfg).housing;
   const total = sum(homes);
   const start: DistrictState = {
     population: 0, income: 20, employment: 94, housing: 93, pollution: 30, traffic: 40, landValue: 100, education: 70, healthcare: 72, energy: 0, satisfaction: 58, infrastructure: 70,
     noise: 40, transit: 60, safety: 75, green: 50, jobs: 0, growthHousing: 1, growthJobs: 1,
   };
   let s: CityState = {
-    schema: 3, name, seed, month: 0, cash: cfg.start.cash,
+    schema: 4, name, seed, month: 0, cash: cfg.start.cash,
     taxes: Object.fromEntries(TAXES.map((k) => [k, TAX_LIMITS[k].start])) as CityState["taxes"],
     funds: Object.fromEntries(FUNDS.map((k) => [k, FUND_LIMITS[k].start])) as CityState["funds"],
-    policies: [], placed: [], mods: {}, districts: homes.map((h) => ({ ...start, population: r4((cfg.start.population * h) / total) })),
+    policies: [], land: [], placed: [], mods: {}, districts: homes.map((h) => ({ ...start, population: r4((cfg.start.population * h) / total) })),
     macro: { skill: 1, lag1: 1, lag2: 1, confidence: 1, renewable: 48, productivity: 1 },
     events: [], mayor: null, requests: [], news: [], decisions: [], open: { capital: 0, emergency: 0 }, ledger: {} as Ledger, history: [], nextId: 1,
   };
@@ -441,13 +447,28 @@ export function reduce(s: CityState, c: Command, cfg: Config = CONFIG, source: D
       const check = c.type === "road" ? checkRect(s, rect, roadCost(rect), "road") : checkBuild(s, c.kind, c.x, c.z, c.rot);
       if (check.errors.length) return fail(check.errors[0]);
       if (s.placed.length >= MAX_PLACED) return fail("limit");
-      const id = "u" + s.nextId, spec = CATALOG[kind], district = getLayout(s.seed).districtOf[(c.z + Math.floor(rect.d / 2)) * 96 + c.x + Math.floor(rect.w / 2)];
+      const id = "u" + s.nextId, spec = CATALOG[kind], district = districtAt(getLayout(s.seed), c.x + Math.floor(rect.w / 2), c.z + Math.floor(rect.d / 2));
       const n = hash01(s.seed, s.nextId, 7);
       const placed = [...s.placed, {
         id, kind, ...rect, rot: c.type === "road" ? 0 : c.rot, district, startedAt: s.month, variant: Math.floor(n * 4), seed: Math.floor(n * 9999),
         height: Math.round((spec.height[0] + n * (spec.height[1] - spec.height[0])) * 100) / 100,
       }];
       return { ok: true, state: { ...s, ...pay(s, check.cost), placed, nextId: s.nextId + 1, decisions: decide(s, { type: "build", key: kind, cost: check.cost, params: { district } }, source) } };
+    }
+    case "land": {
+      const plot = plotsOf(s.seed)[c.plot];
+      if (!plot) return fail("unknown");
+      if (s.land.includes(plot.id)) return fail("alreadyActive");
+      if (s.cash < plot.price) return fail("funds");
+      if (s.placed.length >= MAX_PLACED) return fail("limit");
+      const land = [...s.land, plot.id], own = { ...s, land }, taken = occupancy(own);
+      const way = accessRoads(plot, roadTest(own), (x, z) => groundAt(own, x, z) === Cell.Land && !taken.cells.has(cellKey(x, z)))[0];
+      if (!way) return fail("occupied");
+      const district = districtAt(getLayout(s.seed), plot.x + Math.floor(plot.w / 2), plot.z + Math.floor(plot.d / 2));
+      return { ok: true, state: {
+        ...s, ...pay(s, plot.price), land, nextId: s.nextId + 1, placed: [...s.placed, { id: "u" + s.nextId, kind: "road", ...way, rot: 0, district, startedAt: s.month, variant: 0, seed: 0, height: 0 }],
+        decisions: decide(s, { type: "land", key: plot.deposit, cost: plot.price, params: { district } }, source),
+      } };
     }
     case "upgrade": case "power": case "demolish": {
       const o = objects(s).find((x) => x.id === c.id);

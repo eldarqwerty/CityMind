@@ -1,6 +1,8 @@
 import * as THREE from "three";
-import { at, Cell, D, W, type Layout, type Rect } from "@/sim/layout";
+import { plotAt, plotsOf, type Deposit, type Plot } from "@/sim/land";
+import { at, Cell, D, inside, W, type Layout, type Rect } from "@/sim/layout";
 import { hash01 } from "@/sim/rng";
+import { ROW, TILE, tileOf } from "../ground";
 import { uniforms } from "../materials";
 import { LAND, NOISE, noise, noiseTexture, smooth } from "./noise";
 import { leafColor, Tree, type Spot } from "./trees";
@@ -10,6 +12,9 @@ const OX = W / 2, OZ = D / 2;
 const outside = (x: number, z: number) => Math.hypot(Math.max(0, Math.abs(x) - OX), Math.max(0, Math.abs(z) - OZ));
 /** Distance to the bank of the river, negative on the water. */
 const toBank = (layout: Layout, x: number, z: number) => { const { top, bottom } = layout.river(x + OX); return Math.max(top - OZ - z, z - bottom + OZ); };
+
+/** Distance to the nearest plot that is for sale around the city, zero on it. */
+const toPlot = (plots: Plot[], x: number, z: number) => plots.reduce((m, p) => Math.min(m, Math.hypot(Math.max(0, p.x - OX - x, x - p.x - p.w + OX), Math.max(0, p.z - OZ - z, z - p.z - p.d + OZ))), Infinity);
 
 /** 0 grass, 1 sand. Sand comes from the desert around the city, the river keeps the land green. */
 export function sandAt(layout: Layout, x: number, z: number) {
@@ -25,7 +30,8 @@ export function heightAt(layout: Layout, x: number, z: number) {
   const dunes = ridge * 1.5 * noise(x * 0.06, z * 0.06, 2) * smooth(2, 16, out);
   const far = Math.max(0, Math.min(1, (out - 14) / 95)), peaks = 0.5 * noise(x * 0.022, z * 0.022, 4) + 0.3 * noise(x * 0.055, z * 0.055, 5) + 0.2 * noise(x * 0.13, z * 0.13, 6);
   const land = dunes + far * far * (3 - 2 * far) * (10 + 40 * peaks * peaks * 1.9);
-  return -0.03 + land * smooth(1.5, 30, bank) - 1.9 * (1 - smooth(-1.4, 1.7, bank));
+  // Plots are level ground, the triangles beside them are up to three units wide
+  return -0.04 + land * smooth(3, 9, toPlot(plotsOf(layout.seed), x, z)) * smooth(1.5, 30, bank) - 1.9 * (1 - smooth(-1.4, 1.7, bank));
 }
 
 /** Terrain around the city: fine beside the streets and the river, coarse in the distance. */
@@ -80,21 +86,36 @@ export function terrainMaterial() {
 export function coverTexture(layout: Layout, roads: Rect[]) {
   const data = new Uint8Array(W * D);
   layout.cells.forEach((c, i) => { data[i] = c === Cell.Land ? 255 : c === Cell.Park || c === Cell.Yard ? 191 : c === Cell.Water ? 128 : 0; });
-  for (const r of roads) for (let z = r.z; z < r.z + r.d; z++) data.fill(0, at(r.x, z), at(r.x, z) + r.w);
+  for (const r of roads) for (let z = r.z; z < r.z + r.d; z++) for (let x = r.x; x < r.x + r.w; x++) if (inside(x, z)) data[at(x, z)] = 0;
   const t = new THREE.DataTexture(data, W, D, THREE.RedFormat);
   t.unpackAlignment = 1;
   t.needsUpdate = true;
   return t;
 }
-/** The painted streets of the city with real ground between them. */
-export function plateMaterial(map: THREE.Texture, cover: THREE.Texture) {
+/** The same for the picture of the plots around the city, see paintPlots. */
+export function plotCover(plots: Plot[], roads: Rect[]) {
+  const w = ROW * TILE, d = Math.ceil(plots.length / ROW) * TILE, data = new Uint8Array(w * d).fill(255);
+  for (const p of plots) { const t = tileOf(p); for (const r of roads) for (let z = Math.max(r.z, p.z); z < Math.min(r.z + r.d, p.z + p.d); z++) for (let x = Math.max(r.x, p.x); x < Math.min(r.x + r.w, p.x + p.w); x++) data[(z - p.z + t.z) * w + x - p.x + t.x] = 0; }
+  const t = new THREE.DataTexture(data, w, d, THREE.RedFormat);
+  t.unpackAlignment = 1;
+  t.needsUpdate = true;
+  return t;
+}
+/** Colour of the ground over a deposit. */
+export const SOIL: Record<Deposit, number> = { oil: 0x2b2620, ore: 0x7a3f28, stone: 0xa59c8b, soil: 0x4a3320 };
+/**
+ * The painted streets of the city with real ground between them. The plots have two attributes more:
+ * the colour of their deposit and the distance to their border.
+ */
+export function plateMaterial(map: THREE.Texture, cover: THREE.Texture, plots = false) {
   const m = new THREE.MeshLambertMaterial({ map });
+  if (plots) { m.defines = { PLOT: 1 }; m.customProgramCacheKey = () => "plots"; }
   m.onBeforeCompile = (s) => {
     s.uniforms.uCover = { value: cover }; s.uniforms.uNoise = { value: noiseTexture() }; s.uniforms.uDetail = uniforms.uDetail;
-    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vGround;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = position.xz;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nuniform sampler2D uCover; varying vec2 vGround; vec2 gRipple = vec2(0.0);${NOISE}${LAND}`)
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vGround;\n#ifdef PLOT\nattribute vec3 aSoil; attribute vec2 aRim; varying vec3 vSoil; varying vec2 vRim;\n#endif").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = position.xz;\n#ifdef PLOT\nvSoil = aSoil; vRim = aRim;\n#endif");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nuniform sampler2D uCover; varying vec2 vGround;\n#ifdef PLOT\nvarying vec3 vSoil; varying vec2 vRim;\n#endif\nvec2 gRipple = vec2(0.0);${NOISE}${LAND}`)
       .replace("#include <color_fragment>", `{ vec2 half2 = vec2(${OX.toFixed(1)}, ${OZ.toFixed(1)});
-        float cover = texture2D(uCover, (vGround + half2) / (half2 * 2.0)).r, w = pixel(vGround);
+        float cover = texture2D(uCover, vec2(vMapUv.x, 1.0 - vMapUv.y)).r, w = pixel(vGround);
         // Kerbs and markings stay sharp however near the camera is: between two texels only one pixel is mixed
         #ifdef USE_MAP
         if (cover < 0.6) {
@@ -106,7 +127,14 @@ export function plateMaterial(map: THREE.Texture, cover: THREE.Texture) {
         if (fine > 0.0 && cover < 0.9) grain = mix(0.5, fbm(vGround * 13.0, 13.0), fine);
         if (cover > 0.9) {
           float inner = min(half2.x - abs(vGround.x), half2.y - abs(vGround.y));
-          diffuseColor.rgb = landColor(vGround, 0.52 - 0.42 * smoothstep(0.0, 9.0, inner) + 0.5 * (vn(vGround * 0.05, 0.05) - 0.5), w, gRipple);
+          float away = length(max(abs(vGround) - half2, 0.0));
+          diffuseColor.rgb = landColor(vGround, 0.52 - 0.42 * smoothstep(0.0, 9.0, inner) + 0.3 * smoothstep(0.0, 14.0, away) + 0.5 * (vn(vGround * 0.05, 0.05) - 0.5), w, gRipple);
+          #ifdef PLOT
+          // The deposit shows through in ragged patches and ends before the border
+          float rim = min(vRim.x, vRim.y), patch1 = fbm(vGround * 0.28 + 3.0, 0.28), patch2 = fbm(vGround * 1.1, 1.1);
+          float shown = smoothstep(0.38, 0.62, patch1 * 0.7 + patch2 * 0.3 + 0.12) * smoothstep(0.1, 1.6, rim + 1.2 * (patch2 - 0.5));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vSoil * (0.7 + 0.6 * fbm(vGround * 3.0, 3.0)) * (0.8 + 0.4 * grain), shown * 0.8);
+          #endif
         } else if (cover > 0.6) {
           float a = fbm(vGround * 0.4, 0.4), blades = fine > 0.0 ? 1.0 + 0.5 * fine * (vn(vGround * vec2(55.0, 19.0), 55.0) - 0.5) : 1.0;
           diffuseColor.rgb *= mix(vec3(0.84, 0.9, 0.8), vec3(1.14, 1.08, 1.0), a) * blades * (0.9 + 0.2 * grain);
@@ -124,6 +152,7 @@ export function plateMaterial(map: THREE.Texture, cover: THREE.Texture) {
 export function wildSpots(layout: Layout, taken: (x: number, z: number) => boolean): Spot[] {
   const out: Spot[] = [];
   const add = (x: number, y: number, z: number, i: number, sand: number) => {
+    if (plotAt(layout.seed, Math.floor(x + OX), Math.floor(z + OZ))) return;
     const r = hash01(i, 91), q = hash01(i, 92), stone = r > 0.9;
     const color = stone ? new THREE.Color().setScalar(0.75 + 0.4 * q) : new THREE.Color().setHSL(sand > 0.5 ? 0.12 : 0.2 + 0.05 * q, 0.35, 0.55 + 0.25 * q);
     const s = stone ? 0.025 + 0.06 * q * q : (r > 0.72 ? 0.085 : 0.042) * (0.7 + 0.7 * q);
@@ -148,7 +177,7 @@ export function woodSpots(layout: Layout): Spot[] {
   const out: Spot[] = [];
   for (let i = 0; i < 5200; i++) {
     const a = hash01(i, 71) * Math.PI * 2, r = 46 + hash01(i, 72) * 100, x = Math.cos(a) * r * 1.12, z = Math.sin(a) * r;
-    if (outside(x, z) < 1.2) continue;
+    if (outside(x, z) < 1.2 || toPlot(plotsOf(layout.seed), x, z) < 0.8) continue;
     const y = heightAt(layout, x, z), sand = sandAt(layout, x, z), group = noise(x * 0.11, z * 0.11, 9);
     if (y < -0.1 || toBank(layout, x, z) < 1 || group < 0.36 + 0.55 * sand) continue;
     const kind = y > 6 && hash01(i, 76) < 0.8 ? Tree.Spruce : hash01(i, 77) < 0.5 ? Tree.Poplar : Tree.Linden, s = 1.05 + hash01(i, 74) * 0.75;

@@ -1,3 +1,4 @@
+import { isResource } from "@/sim/catalog";
 import { expect, test } from "vitest";
 import { BUILDABLE, CATALOG } from "@/sim/catalog";
 import { CONFIG } from "@/sim/config";
@@ -76,7 +77,7 @@ test("the budget balances every month and capital costs are counted once", () =>
   }
   expect(spent).toBeCloseTo(46, 6);
   const l = s.ledger;
-  expect(l.incomeTax + l.businessTax + l.propertyTax + l.other).toBeCloseTo(col(s.history.at(-1)!, "revenue"), 3);
+  expect(l.incomeTax + l.businessTax + l.propertyTax + l.other + l.trade + l.resources).toBeCloseTo(col(s.history.at(-1)!, "revenue"), 3);
 });
 
 test("construction: validation, one charge, stages, commissioning and effect on the city", () => {
@@ -225,7 +226,7 @@ test("a plan is applied completely or not at all", () => {
 
 test("sites exist for every type and the catalogue is complete", () => {
   expect(BUILDABLE.length).toBeGreaterThanOrEqual(12);
-  for (const kind of BUILDABLE) {
+  for (const kind of BUILDABLE.filter((k) => !isResource(k))) {
     const sites = findSites(city, kind as "house", 2);
     expect(sites.length, kind).toBeGreaterThan(0);
     for (const q of sites) expect(checkBuild({ ...city, cash: 1e6 }, kind as "house", q.x, q.z, q.rot).errors).toEqual([]);

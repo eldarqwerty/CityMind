@@ -5,6 +5,7 @@ import { useGame } from "@/lib/game";
 import { useT } from "@/lib/i18n";
 import { useUI } from "@/lib/ui";
 import { layerView, sceneObjects, usePlacement } from "@/lib/view";
+import { plotsOf } from "@/sim/land";
 import { getLayout } from "@/sim/layout";
 import { metric } from "@/sim/engine";
 import type { SceneMode } from "./scene/Rig";
@@ -51,8 +52,8 @@ export function CityStage({ mode }: { mode: SceneMode }) {
   const layout = getLayout(state.seed);
   const shown = mode === "city" ? heat : { colors: null, values: null };
   const props = {
-    layout, buildings: parts.buildings, roads: parts.roads.length ? parts.roads : NO_ROADS, congestion: metric(state, "traffic"), crowd, colors: shown.colors, districtValues: shown.values, routes: mode === "city" && layer === "transit",
-    preview: mode === "city" ? preview : null, districtNames: layout.districts.map((d) => t("district." + d.id)), onCell, label: t("map.label", { city: state.name }),
+    layout, land: state.land, buildings: parts.buildings, roads: parts.roads.length ? parts.roads : NO_ROADS, congestion: metric(state, "traffic"), crowd, colors: shown.colors, districtValues: shown.values, routes: mode === "city" && layer === "transit",
+    preview: mode === "city" ? preview : null, districtNames: layout.districts.map((d) => t("district." + d.id)), plotNames: plotsOf(state.seed).map((p) => t(state.land.includes(p.id) ? "plot.nameOwn" : "plot.name", { deposit: t("deposit." + p.deposit), side: t("side." + p.side), price: f.money(p.price) })), onCell, label: t("map.label", { city: state.name }),
   };
   const flat = !webgl || (view === "2d" && mode === "city");
   return (

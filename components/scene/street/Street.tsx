@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
-import { at, Cell, D, W, type Layout } from "@/sim/layout";
+import { isResource } from "@/sim/catalog";
+import { at, Cell, D, inside, W, type Layout } from "@/sim/layout";
 import { hash01 } from "@/sim/rng";
 import { useUI } from "@/lib/ui";
 import { uniforms } from "../materials";
@@ -28,7 +29,7 @@ const CARS: Vehicle[] = [
   { model: "car_sport", length: 4.4, share: 0.045, paint: LOUD }, { model: "car_super", length: 4.45, share: 0.03, paint: LOUD }, { model: "truck_box", length: 7.2, share: 0.045, paint: PAINT, big: true },
   { model: "car_police", length: 4.54, share: 0.035, paint: own(0xf4f6f8), crew: true }, { model: "car_ambulance", length: 5.2, share: 0.02, paint: own(0xf7f8f9), crew: true }, { model: "truck_fire", length: 8.3, share: 0.015, paint: own(0xc4201a), crew: true, big: true },
 ];
-const POLICE = 9, AMBULANCE = 10, FIRE = 11, BUS_LENGTH = 11.66;
+const PICKUP = 5, TRUCK = 8, POLICE = 9, AMBULANCE = 10, FIRE = 11, BUS_LENGTH = 11.66;
 /** half of the distance between the lamps in metres */
 const LAMPS = 0.62;
 const SHIRTS = [0xe8e4da, 0x2f3b4c, 0xb8433a, 0x3c7a8c, 0xd9a441, 0x6b4f7d, 0x4d7a4f, 0x9fb4c7, 0xc97b5a, 0x22262b, 0xd98ca0, 0x2c8f86, 0xf0f0ee, 0x7c2d3b].map((c) => new THREE.Color(c));
@@ -99,6 +100,22 @@ function poles(layout: Layout, net: Network) {
   return { signals, lamps };
 }
 
+interface Haul { x: number; z: number; dx: number; dz: number; long: number; kind: number; shift: number }
+/** Trucks between extraction sites and the city: from the gate of a site to the end of its road and back. */
+function hauls(built: Props["built"]): Haul[] {
+  const roads = built.filter((r) => r.kind === "road"), out: Haul[] = [];
+  for (const b of built) {
+    if (!b.kind || !isResource(b.kind) || b.disabled || (b.progress ?? 1) < 1) continue;
+    const mx = b.x + b.w / 2, mz = b.z + b.d / 2;
+    const near = roads.filter((r) => r.x <= b.x + b.w && b.x <= r.x + r.w && r.z <= b.z + b.d && b.z <= r.z + r.d).toSorted((p, q) => Math.max(q.w, q.d) - Math.max(p.w, p.d))[0];
+    if (!near) continue;
+    const along = near.w > near.d, from = along ? Math.min(near.x + near.w - 0.6, Math.max(near.x + 0.6, mx)) : Math.min(near.z + near.d - 0.6, Math.max(near.z + 0.6, mz)), lo = along ? near.x : near.z, hi = lo + (along ? near.w : near.d), mid = along ? W / 2 : D / 2;
+    const to = Math.abs(lo - mid) < Math.abs(hi - mid) ? lo : hi, dir = Math.sign(to - from);
+    for (let i = 0; i < (b.kind === "farm" ? 1 : 2); i++) out.push({ x: (along ? from : near.x + 0.5) - W / 2, z: (along ? near.z + 0.5 : from) - D / 2, dx: along ? dir : 0, dz: along ? 0 : dir, long: Math.abs(to - from), kind: b.kind === "farm" ? PICKUP : TRUCK, shift: hash01(b.seed ?? 0, i, 38) });
+  }
+  return out;
+}
+
 interface Props { layout: Layout; congestion: number; crowd: number[]; built: (Pick<SceneBuilding, "x" | "z" | "w" | "d"> & Partial<SceneBuilding>)[] }
 /** Cars, buses, parked cars, people, traffic lights and lamps. Their number and speed follow the model, the paths are only a picture. */
 export function Street(props: Props) {
@@ -136,7 +153,7 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
   // New buildings and roads close parks and parking places
   const parked = useMemo(() => {
     const taken = new Set<number>();
-    for (const r of built) for (let z = r.z; z < r.z + r.d; z++) for (let x = r.x; x < r.x + r.w; x++) taken.add(at(x, z));
+    for (const r of built) for (let z = r.z; z < r.z + r.d; z++) for (let x = r.x; x < r.x + r.w; x++) if (inside(x, z)) taken.add(at(x, z));
     world.people.setBlocked((x, z) => taken.has(at(x, z)));
     const spare = openPlaces(world.places, (c) => taken.has(c)), places = [...spare, ...(models.lot_shops ? playerPlaces(world.net, built, spare) : [])], key = places.map((p) => p.id).join();
     if (world.open !== key) { world.open = key; world.lamps = world.posts.filter((l) => !places.some((p) => p.gates?.some((g) => Math.hypot(g.x - l.x, g.z - l.z) < 0.42))); world.traffic.setPlaces(places); world.people.setPlaces(places); }
@@ -154,13 +171,18 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
     const crews: Partial<Record<string, [number, number, number, number][]>> = { police: [[POLICE, -0.45, 0.8, 0], [POLICE, 0.1, 0.8, 0]], fire: [[FIRE, -0.4, 0.88, Math.PI / 2]], hospital: [[AMBULANCE, 0.05, 1.45, Math.PI / 2]] };
     for (const b of built) {
       if (!b.kind || (b.progress ?? 1) < 1) continue;
+      // A car on the driveway of a house, see houses.ts
+      if (b.kind === "house" && b.variant === 1 && hash01(b.seed ?? 0, 39) < 0.75) {
+        const a = ((b.rot ?? 0) * Math.PI) / 2, side = hash01(b.seed!, 3) < 0.5 ? 1 : -1, px = 0.58 * side, pz = 0.62;
+        out.push({ x: b.x + b.w / 2 - W / 2 + px * Math.cos(a) + pz * Math.sin(a), z: b.z + b.d / 2 - D / 2 - px * Math.sin(a) + pz * Math.cos(a), dx: Math.sin(a), dz: Math.cos(a), kind: pick(hash01(b.seed!, 40) * 0.88, shares), paint: Math.floor(hash01(b.seed!, 41) * PAINT.length), order: 0 });
+      }
       const seed = b.seed ?? 0, mall = b.kind === "mall" ? Array.from({ length: 7 }, (_, i) => [pick(hash01(seed, i, 36) * 0.8, shares), -1.6 + i * 0.5, 1.66, 0] as const).filter((_, i) => hash01(seed, i) > 0.25) : [];
       for (const [kind, px, pz, turn] of [...((!b.disabled && crews[b.kind]) || []), ...mall]) {
         const a = ((b.rot ?? 0) * Math.PI) / 2, cos = Math.cos(a), sin = Math.sin(a);
         out.push({ x: b.x + b.w / 2 - W / 2 + px * cos + pz * sin, z: b.z + b.d / 2 - D / 2 - px * sin + pz * cos, dx: Math.sin(a + turn), dz: Math.cos(a + turn), kind, paint: Math.floor(hash01(seed, Math.round(px * 10), 37) * PAINT.length), order: 0 });
       }
     }
-    return { cars: out, key, places };
+    return { cars: out, key, places, hauls: hauls(built) };
   }, [built, layout, world, models]);
   // Every month gives a new list, the pictures change only with the names in it
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -236,6 +258,14 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
       }
     }
     for (const c of parked.cars) if (c.order < q.parked && away(c.x, c.z) < 80) { const { paint } = CARS[c.kind]; vehicle(c.x, c.z, c.dx, c.dz, c.kind, paint[c.paint % paint.length], 0, false); }
+
+    for (const h of parked.hauls) {
+      // There, a pause in the city, back, a pause at the site
+      const drive = h.long / 0.75, u = (traffic.time + h.shift * 97) % (2 * drive + 16), back = u > drive + 6;
+      if ((u > drive && u < drive + 6) || u > 2 * drive + 6) continue;
+      const s = back ? h.long - (u - drive - 6) * 0.75 : u * 0.75, sign = back ? -1 : 1, dx = h.dx * sign, dz = h.dz * sign;
+      vehicle(h.x + h.dx * s - dz * 0.2, h.z + h.dz * s + dx * 0.2, dx, dz, h.kind, CARS[h.kind].paint[Math.floor(h.shift * 9) % CARS[h.kind].paint.length], 0, true);
+    }
 
     for (let i = 0; i < BOATS; i++) {
       const b = boatAt(layout, i, traffic.time), long = (b.ferry ? 11.5 : 4.25) * METRE;

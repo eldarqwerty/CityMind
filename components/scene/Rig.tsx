@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import type { OrbitControls as Controls } from "three-stdlib";
+import { MARGIN } from "@/sim/land";
 import { D, W } from "@/sim/layout";
 import { Gesture } from "@/lib/gesture";
 import { useUI } from "@/lib/ui";
@@ -155,8 +156,8 @@ export function Rig({ mode }: { mode: SceneMode }) {
       c.target.x += dx; c.target.z += dz; camera.position.x += dx; camera.position.z += dz;
     }
     if (turn) { const p = pose(); place({ ...p, azimuth: p.azimuth + turn * dt * 1.5 }); }
-    // The camera never leaves the city
-    const cx = THREE.MathUtils.clamp(c.target.x, -W / 2, W / 2) - c.target.x, cz = THREE.MathUtils.clamp(c.target.z, -D / 2, D / 2) - c.target.z;
+    // The camera never leaves the city and the land around it
+    const cx = THREE.MathUtils.clamp(c.target.x, -W / 2 - MARGIN, W / 2 + MARGIN) - c.target.x, cz = THREE.MathUtils.clamp(c.target.z, -D / 2 - MARGIN, D / 2 + MARGIN) - c.target.z;
     if (cx || cz) { c.target.x += cx; c.target.z += cz; camera.position.x += cx; camera.position.z += cz; }
     const rise = lift(camera.position.distanceTo(c.target)) - c.target.y;
     if (rise) { camera.position.y += rise; c.target.y += rise; }

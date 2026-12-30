@@ -173,9 +173,9 @@ describe("cities of the previous format", () => {
   it("open as free play with everything they had", () => {
     const before = old(), s = parseState(old());
     expect(before.schema).toBe(2);
-    expect(s).toMatchObject({ schema: 3, mayor: null, requests: [], name: before.name, month: before.month, cash: before.cash });
-    expect({ ...s, schema: 0, mayor: 0, requests: 0, ledger: 0 }).toEqual({ ...before, schema: 0, mayor: 0, requests: 0, ledger: 0 });
-    expect(s.ledger).toEqual({ ...before.ledger, trade: 0 });
+    expect(s).toMatchObject({ schema: 4, land: [], mayor: null, requests: [], name: before.name, month: before.month, cash: before.cash });
+    expect({ ...s, land: undefined, schema: 0, mayor: 0, requests: 0, ledger: 0 }).toEqual({ ...before, schema: 0, mayor: 0, requests: 0, ledger: 0 });
+    expect(s.ledger).toEqual({ ...before.ledger, trade: 0, resources: 0 });
   });
   it("go on by the same model and can begin a term at any time", () => {
     const s = parseState(old()), later = advance(s, 24);

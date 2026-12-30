@@ -3,14 +3,15 @@ import { BUILDABLE, CATALOG, KINDS, MAX_LEVEL, type Kind } from "./catalog";
 import { FUND_LIMITS, TAX_LIMITS } from "./config";
 import { createCity, MAX_ADVANCE, MAX_PLACED } from "./engine";
 import { EVENT } from "./events";
-import { at, Cell, D, DISTRICT_IDS, getLayout, inside, W } from "./layout";
+import { cellKey, depositFits, groundAt, MARGIN, plotsOf } from "./land";
+import { Cell, D, DISTRICT_IDS, getLayout, W } from "./layout";
 import { footprint } from "./placement";
 import { POLICY } from "./policies";
 import { TERMS } from "./term";
 import { FUNDS, PLEDGE_IDS, ROW, TAXES, type CityState, type Command } from "./types";
 
 const id = z.string().regex(/^[a-z0-9-]{1,32}$/);
-const cellX = z.int().min(0).max(W - 1), cellZ = z.int().min(0).max(D - 1);
+const cellX = z.int().min(-MARGIN).max(W + MARGIN - 1), cellZ = z.int().min(-MARGIN).max(D + MARGIN - 1);
 const buildable = z.enum(BUILDABLE as [Exclude<Kind, "road">, ...Exclude<Kind, "road">[]]);
 const item = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("tax"), key: z.enum(TAXES), value: z.number().min(0).max(1) }),
@@ -28,6 +29,7 @@ export const commandSchema: z.ZodType<Command> = z.union([
   item,
   z.strictObject({ type: z.literal("advance"), months: z.int().min(1).max(MAX_ADVANCE) }),
   z.strictObject({ type: z.literal("rename"), name: z.string().trim().min(1).max(40) }),
+  z.strictObject({ type: z.literal("land"), plot: z.int().min(0).max(20) }),
   z.strictObject({ type: z.literal("office"), pledges: z.array(z.enum(PLEDGE_IDS)).length(3) }),
   z.strictObject({ type: z.literal("retire") }),
   z.strictObject({ type: z.literal("plan"), title: z.string().max(120), items: z.array(item).min(1).max(12) }),
@@ -47,9 +49,10 @@ const mayorSchema = z.strictObject({
   })).max(TERMS),
 });
 const stateSchema = z.strictObject({
-  schema: z.literal(3), name: z.string().min(1).max(40), seed: seedSchema, month: z.int().min(0).max(12_000), cash: n.min(-1e7).max(1e7),
+  schema: z.literal(4), name: z.string().min(1).max(40), seed: seedSchema, month: z.int().min(0).max(12_000), cash: n.min(-1e7).max(1e7),
   taxes: record(TAXES, n.min(0).max(1)), funds: record(FUNDS, n.min(0).max(100)),
   policies: z.array(z.strictObject({ id: z.string(), startedAt: z.int().min(0) })).max(POLICY.size),
+  land: z.array(z.int().min(0).max(20)).max(20),
   placed: z.array(z.strictObject({
     id: z.string().regex(/^u\d{1,6}$/), kind: z.enum(KINDS), x: cellX, z: cellZ, w: z.int().min(1).max(24), d: z.int().min(1).max(24), rot: z.int().min(0).max(3),
     district: z.int().min(0).max(DISTRICT_IDS.length - 1), startedAt: z.int().min(0), height: n.min(0).max(20), variant: z.int().min(0).max(3), seed: z.int().min(0).max(9999),
@@ -67,7 +70,7 @@ const stateSchema = z.strictObject({
   news: z.array(z.strictObject({ month: z.int(), key: z.string().max(60), tone: z.enum(["good", "bad", "info"]), params: z.record(z.string().max(30), scalar).optional() })).max(60),
   decisions: z.array(z.strictObject({ month: z.int(), type: z.string().max(20), key: z.string().max(40), params: z.record(z.string().max(30), scalar).optional(), cost: n, source: z.enum(["user", "council"]) })).max(120),
   open: z.strictObject({ capital: n, emergency: n }),
-  ledger: record(["incomeTax", "businessTax", "propertyTax", "other", "trade", "services", "upkeep", "policies", "administration", "energyImport", "interest", "capital", "emergency"] as const, n),
+  ledger: record(["incomeTax", "businessTax", "propertyTax", "other", "trade", "resources", "services", "upkeep", "policies", "administration", "energyImport", "interest", "capital", "emergency"] as const, n),
   history: z.array(z.array(n).length(ROW.length)).min(1).max(361), nextId: z.int().min(1).max(999_999),
 });
 
@@ -79,13 +82,14 @@ export function parseState(input: unknown): CityState {
   for (const k of FUNDS) if (s.funds[k] > FUND_LIMITS[k].max) bad("fund");
   if (new Set(s.policies.map((p) => p.id)).size !== s.policies.length || s.policies.some((p) => !POLICY.has(p.id) || p.startedAt > s.month)) bad("policy");
   if (s.events.some((e) => !EVENT.has(e.id))) bad("event");
-  const { cells, buildings } = getLayout(s.seed);
+  if (new Set(s.land).size !== s.land.length || s.land.some((i) => !plotsOf(s.seed)[i])) bad("land");
+  const { buildings } = getLayout(s.seed);
   const known = new Map<string, Kind>(buildings.map((b) => [b.id, b.kind]));
   const taken = new Set<number>();
   const mark = (b: { id: string; x: number; z: number; w: number; d: number }) => {
     for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) {
-      if (!inside(x, z) || cells[at(x, z)] !== Cell.Land || taken.has(at(x, z))) bad("overlap");
-      taken.add(at(x, z));
+      if (groundAt(s, x, z) !== Cell.Land || taken.has(cellKey(x, z))) bad("overlap");
+      taken.add(cellKey(x, z));
     }
   };
   for (const b of buildings) if (!s.mods[b.id]?.demolished) mark(b);
@@ -93,6 +97,7 @@ export function parseState(input: unknown): CityState {
     if (known.has(b.id) || Number(b.id.slice(1)) >= s.nextId || b.startedAt > s.month) bad("id");
     known.set(b.id, b.kind);
     if (b.kind === "road" ? Math.min(b.w, b.d) !== 1 : footprint(b.kind, b.rot).w !== b.w || footprint(b.kind, b.rot).d !== b.d || !CATALOG[b.kind]) bad("size");
+    if (!depositFits(s, b.kind, b)) bad("deposit");
     if (!s.mods[b.id]?.demolished) mark(b);
   }
   if (Object.keys(s.mods).some((k) => !known.has(k))) bad("mod");
@@ -113,7 +118,9 @@ export function migrate(input: unknown): unknown {
     return { ...s, month: 0, policies: ids.map((i) => ({ id: LEGACY_PROJECTS[i], startedAt: 0 })), news: [{ month: 0, key: "migrated", tone: "info", params: { count: ids.length } }, ...s.news] };
   }
   // Cities before elections go on as free play
-  if (v.schema === 2) return { ...v, schema: 3, mayor: null, requests: [], ledger: { ...(v.ledger as object), trade: 0 } };
+  if (v.schema === 2) return migrate({ ...v, schema: 3, mayor: null, requests: [], ledger: { ...(v.ledger as object), trade: 0 } });
+  // Cities before the land around them was for sale
+  if (v.schema === 3) return { ...v, schema: 4, land: [], ledger: { ...(v.ledger as object), resources: 0 } };
   return input;
 }
 

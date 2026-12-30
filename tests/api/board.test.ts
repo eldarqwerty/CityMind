@@ -139,14 +139,14 @@ describe("cities stored before elections", () => {
     const state = JSON.parse(readFileSync("tests/fixtures/city-v2.json", "utf8"));
     await forge(() => ({ state, log: undefined }));
     const { body } = await call(CITY);
-    expect(body.state).toMatchObject({ schema: 3, mayor: null, month: state.month });
+    expect(body.state).toMatchObject({ schema: 4, mayor: null, month: state.month });
     expect((await send({ type: "advance", months: 1 })).month).toBe(state.month + 1);
     await send(term, { type: "advance", months: 48 });
     expect((await call(PUBLISH, "POST", { name: "Veteran" })).body.error).toBe("noLog");
   });
   it("count from the first month when nothing has happened yet", async () => {
     await call(CITY);
-    await forge(({ state }) => { const { mayor: _, requests: __, ledger: { trade: ___, ...ledger }, ...rest } = state; return { state: { ...rest, ledger, schema: 2 }, log: undefined }; });
+    await forge(({ state }) => { const { mayor: _, requests: __, land: ____, ledger: { trade: ___, resources: _____, ...ledger }, ...rest } = state; return { state: { ...rest, ledger, schema: 2 }, log: undefined }; });
     await send(term, { type: "advance", months: 48 });
     expect((await call(PUBLISH, "POST", { name: "Fresh" })).status).toBe(200);
   });

@@ -7,6 +7,7 @@ import { CATALOG, KINDS, type Kind } from "@/sim/catalog";
 import { FUND_LIMITS, TAX_LIMITS } from "@/sim/config";
 import { EVENT } from "@/sim/events";
 import { LAYERS, type LayerId } from "@/sim/layers";
+import { plotsOf } from "@/sim/land";
 import { getLayout } from "@/sim/layout";
 import { objects } from "@/sim/placement";
 import { POLICIES, policyProgress, unmet, type Policy } from "@/sim/policies";
@@ -18,8 +19,9 @@ import { decisionText, newsText, taxText } from "@/lib/text";
 import { useUI, type Section } from "@/lib/ui";
 import { deltaText, LOWER_IS_BETTER, rowText, series, yearly } from "@/lib/view";
 import { Button, cn, IconButton, Segmented, Slider, Sparkline } from "../ui";
+import { DepositIcon, DEPOSIT_COLOR } from "../DepositIcon";
 import { CommandEffects } from "./Effects";
-import { run } from "./Inspector";
+import { MarketPrice, run, showPlot } from "./Inspector";
 import { KIND_ICON } from "./kinds";
 import { MayorPanel } from "./Mayor";
 import { Advice, Requests } from "./Advice";
@@ -122,7 +124,7 @@ function PolicyList({ state, ids }: { state: CityState; ids?: string[] }) {
 }
 
 /* ---------- Economy ---------- */
-const INCOME: (keyof Ledger)[] = ["incomeTax", "businessTax", "propertyTax", "other", "trade"];
+const INCOME: (keyof Ledger)[] = ["incomeTax", "businessTax", "propertyTax", "other", "trade", "resources"];
 const COST: (keyof Ledger)[] = ["services", "upkeep", "policies", "administration", "energyImport", "interest", "capital", "emergency"];
 function BudgetTable({ state }: { state: CityState }) {
   const { t, f } = useT();
@@ -225,7 +227,14 @@ function ConstructionPanel({ state }: { state: CityState }) {
       <Block title={t("build.running")}>
         {running.length ? <ul className="grid gap-1">{running.map((o) => <li key={o.id}><button type="button" className="grid w-full grid-cols-[1fr_auto] rounded-sm px-2 py-1.5 text-left text-[13px] hover:bg-[#1a2536]" onClick={() => { set({ selection: { type: "building", id: o.id } }); fly({ type: "focus", x: o.x + o.w / 2, z: o.z + o.d / 2, distance: 26 }); }}><span>{t("kind." + o.kind)}</span><span className="num text-soft">{t("stage.left", { n: o.monthsLeft })}</span></button></li>)}</ul> : <p className="text-[13px] text-soft">{t("build.none")}</p>}
       </Block>
-      {(["housing", "business", "services", "infrastructure"] as const).map((c) => (
+      <Block title={t("plot.title")}>
+        <p className="mb-2 text-[13px] text-soft">{t("plot.intro")}</p>
+        <ul className="grid gap-0.5" data-plots>{plotsOf(state.seed).toSorted((a, b) => a.price - b.price).map((p) => {
+          const own = state.land.includes(p.id);
+          return <li key={p.id}><button type="button" data-plot-row={p.id} onClick={() => showPlot(p)} className="flex min-h-10 w-full items-center gap-2.5 rounded-sm px-2 text-left text-[13px] hover:bg-[#1a2536]"><span className="grid size-6 flex-none place-items-center rounded-sm text-white" style={{ background: DEPOSIT_COLOR[p.deposit] }}><DepositIcon deposit={p.deposit} size={16} /></span><span className="min-w-0 flex-1">{t("deposit." + p.deposit)}<span className="block text-xs text-muted">{t("side." + p.side)}</span></span><MarketPrice state={state} deposit={p.deposit} /><span className={cn("num w-14 text-right", own ? "text-good" : "text-soft")}>{own ? t("plot.own") : f.money(p.price)}</span></button></li>;
+        })}</ul>
+      </Block>
+      {(["resources", "housing", "business", "services", "infrastructure"] as const).map((c) => (
         <Block key={c} title={t("category." + c)}>
           <ul className="grid gap-0.5">{KINDS.filter((k) => CATALOG[k].category === c).map((k) => { const Icon = KIND_ICON[k]; return <li key={k}><button type="button" aria-pressed={tool === k} onClick={() => pickTool(k)} className="flex min-h-9 w-full items-center gap-2.5 rounded-sm px-2 text-left text-[13px] hover:bg-[#1a2536] aria-pressed:bg-blue/15"><Icon size={16} className="text-cyan" aria-hidden="true" /><span className="flex-1">{t("kind." + k)}</span><span className="num text-xs text-muted">{t("span.months", { n: CATALOG[k].months })}</span><span className="num w-14 text-right text-soft">{f.money(CATALOG[k].cost)}</span></button></li>; })}</ul>
         </Block>

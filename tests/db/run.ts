@@ -46,11 +46,12 @@ it("updates by revision and refuses an outdated one", () => {
   assert.equal(ok(as(A, "select from_month || '-' || to_month from simulation_sessions order by id desc limit 1;")), "14-16");
 });
 it("accepts cities of the previous format", () => {
-  const { mayor: _, requests: __, ledger: { trade: ___, ...ledger }, ...rest } = city;
+  const { land: _, ...third } = city, { mayor: __, requests: ___, ledger: { trade: ____, resources: _____, ...ledger }, ...rest } = third;
   assert.equal(ok(as(A, save({ ...rest, ledger, schema: 2 } as unknown as CityState, 0, "older"))), "t|1");
-  assert.equal(ok(as(A, "select string_agg(schema_version::text, ',' order by slot) from cities;")), "3,2");
-  assert.equal(ok(as(A, save(city, 1, "older"))), "t|2");
-  assert.equal(ok(as(A, "select schema_version from cities where slot = 'older';")), "3");
+  assert.equal(ok(as(A, "select string_agg(schema_version::text, ',' order by slot) from cities;")), "4,2");
+  assert.equal(ok(as(A, save({ ...third, schema: 3 } as unknown as CityState, 1, "older"))), "t|2");
+  assert.equal(ok(as(A, save(city, 2, "older"))), "t|3");
+  assert.equal(ok(as(A, "select schema_version from cities where slot = 'older';")), "4");
   ok(as(A, "delete from cities where slot = 'older';"));
 });
 it("keeps owners apart", () => {

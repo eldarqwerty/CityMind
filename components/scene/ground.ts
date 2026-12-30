@@ -1,4 +1,53 @@
+import type { Plot } from "@/sim/land";
 import { at, Cell, D, W, type Layout, type Rect } from "@/sim/layout";
+
+/** Tools that draw in cells. */
+function painter(g: CanvasRenderingContext2D, px: number) {
+  // Edges lie exactly between two texels, so the shader of the ground can show them sharp at any distance
+  const rect = (x: number, z: number, w: number, d: number) => {
+    const x0 = Math.round(x * px), z0 = Math.round(z * px);
+    g.fillRect(x0, z0, Math.max(1, Math.round((x + w) * px) - x0), Math.max(1, Math.round((z + d) * px) - z0));
+  };
+  const street = (x: number, z: number, w: number, d: number, wide: boolean, along: "x" | "z") => {
+    const curb = 0.13, length = along === "x" ? w : d, across = along === "x" ? d : w;
+    /** Line along the street at a share of its width, dashed or solid. */
+    const line = (at: number, dash: number, gap: number) => {
+      const step = dash ? dash + gap : length;
+      for (let s = 0; s < length - 0.01; s += step) {
+        const l = Math.min(dash || length, length - s), side = across * at - 0.0275;
+        if (along === "x") rect(x + s, z + side, l, 0.055); else rect(x + side, z + s, 0.055, l);
+      }
+    };
+    g.fillStyle = "#b9b6ad";
+    rect(x, z, w, d);
+    g.fillStyle = "#414851";
+    if (along === "x") rect(x, z + curb, w, d - 2 * curb); else rect(x + curb, z, w - 2 * curb, d);
+    g.fillStyle = wide ? "rgba(246,208,110,.85)" : "rgba(240,240,235,.6)";
+    line(0.5, wide ? 0 : 0.35, 0.3);
+    if (wide) { g.fillStyle = "rgba(240,240,235,.55)"; line(0.27, 0.35, 0.35); line(0.73, 0.35, 0.35); }
+  };
+  return { rect, street };
+}
+
+/** All plots around the city share one picture. Each has a square of this many cells in it, five in a row. */
+export const TILE = 13, ROW = 5;
+export const tileOf = (p: Plot) => ({ x: (p.id % ROW) * TILE, z: Math.floor(p.id / ROW) * TILE });
+export function paintPlots(plots: Plot[], px: number, roads: Rect[]): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = ROW * TILE * px;
+  canvas.height = Math.ceil(plots.length / ROW) * TILE * px;
+  const g = canvas.getContext("2d")!, { street } = painter(g, px);
+  g.fillStyle = "#8c977c";
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  for (const p of plots) {
+    const t = tileOf(p);
+    g.save();
+    g.beginPath(); g.rect(t.x * px, t.z * px, p.w * px, p.d * px); g.clip();
+    for (const q of roads) if (q.x < p.x + p.w && p.x < q.x + q.w && q.z < p.z + p.d && p.z < q.z + q.d) street(q.x - p.x + t.x, q.z - p.z + t.z, q.w, q.d, false, q.w >= q.d ? "x" : "z");
+    g.restore();
+  }
+  return canvas;
+}
 
 /** Paints streets, pavements, parks and squares from the cell grid. Used as the 3D ground texture and as the 2D map. */
 export function paintGround(layout: Layout, px: number, builtRoads: Rect[] = []): HTMLCanvasElement {
@@ -37,29 +86,7 @@ export function paintGround(layout: Layout, px: number, builtRoads: Rect[] = [])
         g.moveTo(x * px, y(x)); g.lineTo((x + 1.05) * px, y(x + 1.05)); g.stroke();
       }
 
-  // Edges lie exactly between two texels, so the shader of the ground can show them sharp at any distance
-  const rect = (x: number, z: number, w: number, d: number) => {
-    const x0 = Math.round(x * px), z0 = Math.round(z * px);
-    g.fillRect(x0, z0, Math.max(1, Math.round((x + w) * px) - x0), Math.max(1, Math.round((z + d) * px) - z0));
-  };
-  const street = (x: number, z: number, w: number, d: number, wide: boolean, along: "x" | "z") => {
-    const curb = 0.13, length = along === "x" ? w : d, across = along === "x" ? d : w;
-    /** Line along the street at a share of its width, dashed or solid. */
-    const line = (at: number, dash: number, gap: number) => {
-      const step = dash ? dash + gap : length;
-      for (let s = 0; s < length - 0.01; s += step) {
-        const l = Math.min(dash || length, length - s), side = across * at - 0.0275;
-        if (along === "x") rect(x + s, z + side, l, 0.055); else rect(x + side, z + s, 0.055, l);
-      }
-    };
-    g.fillStyle = "#b9b6ad";
-    rect(x, z, w, d);
-    g.fillStyle = "#414851";
-    if (along === "x") rect(x, z + curb, w, d - 2 * curb); else rect(x + curb, z, w - 2 * curb, d);
-    g.fillStyle = wide ? "rgba(246,208,110,.85)" : "rgba(240,240,235,.6)";
-    line(0.5, wide ? 0 : 0.35, 0.3);
-    if (wide) { g.fillStyle = "rgba(240,240,235,.55)"; line(0.27, 0.35, 0.35); line(0.73, 0.35, 0.35); }
-  };
+  const { rect, street } = painter(g, px);
   const clipLand = (x: number, z: number) => cells[at(x, z)] === Cell.Road;
   for (const l of layout.roads) {
     // Streets are drawn as runs of road cells, so they stop at the river

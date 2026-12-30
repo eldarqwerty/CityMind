@@ -291,7 +291,40 @@ async function classic(browser: Browser) {
   await page.context().close();
 }
 
-const GROUPS = { pages, city, mayor, council, scene, classic };
+/** Land outside is bought, a mine is built on it and earns money after a year. */
+async function land(browser: Browser) {
+  const page = await open(browser, "/city", { name: "land" });
+  await freePlay(page);
+  assert.equal(await page.locator("[data-plot]").count(), 10);
+  await page.getByRole("button", { name: "Construction", exact: true }).click();
+  await page.locator("[data-section=construction]").getByRole("button", { name: /^Mine/ }).click();
+  await page.locator("[data-needs-land] button").first().click();
+  await axe(page, "plot for sale");
+  await page.locator("[data-buy]").click();
+  await page.locator("[data-extract]:enabled").click();
+  await page.locator("[data-confirm]:enabled").click();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("[data-owned=true]").count(), 1);
+  ok("a plot with ore is bought and a mine is started on it");
+  await page.getByRole("button", { name: "Move forward" }).click();
+  await page.getByRole("button", { name: "1 year", exact: true }).click();
+  await page.getByRole("button", { name: "Move forward" }).click();
+  await page.getByRole("button", { name: "1 month", exact: true }).click();
+  await page.getByRole("button", { name: "Economy", exact: true }).click();
+  await page.getByRole("row", { name: /^Sale of raw materials/ }).waitFor();
+  await page.locator("[aria-label*='saved on the server'],[title*='saved on the server']").first().waitFor({ state: "attached" });
+  // The server has checked the same steps
+  const saved = await page.evaluate(async () => (await (await fetch("/api/v2/city")).json()) as { state: { land: number[]; placed: { kind: string }[] } });
+  assert.equal(saved.state.land.length, 1);
+  assert.deepEqual(saved.state.placed.map((p) => p.kind), ["road", "mine"]);
+  // A click on the map opens another plot, a key does the same
+  await page.locator("[data-plot][data-owned=false] rect").first().focus();
+  await page.keyboard.press("Enter");
+  await page.locator("[data-inspector] [data-buy]").waitFor();
+  ok("the mine sells ore, the save has the land, a plot opens from the keyboard");
+  await page.context().close();
+}
+const GROUPS = { pages, city, mayor, land, council, scene, classic };
 async function main() {
   const names = process.argv.slice(2).filter((x): x is keyof typeof GROUPS => x in GROUPS), chosen = names.length ? names : (Object.keys(GROUPS) as (keyof typeof GROUPS)[]);
   mkdirSync(SHOTS, { recursive: true });

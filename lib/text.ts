@@ -19,7 +19,7 @@ export function newsText(n: News, t: T, f: Formats) {
 export function decisionText(d: Decision, t: T, f: Formats) {
   const p = d.params ?? {};
   const amount = (v: string | number) => (d.type === "tax" ? f.two(Number(v) * 100) + "%" : f.money(Number(v)));
-  const name = d.type === "tax" ? t("tax." + d.key) : d.type === "fund" ? t("fund." + d.key) : d.type === "respond" ? t("event." + d.key) : d.type.startsWith("policy") ? t("policy." + d.key) : t("kind." + d.key);
+  const name = d.type === "tax" ? t("tax." + d.key) : d.type === "fund" ? t("fund." + d.key) : d.type === "respond" ? t("event." + d.key) : d.type === "land" ? t("deposit." + d.key) : d.type.startsWith("policy") ? t("policy." + d.key) : t("kind." + d.key);
   return t("decision." + d.type, {
     name, ...(p.from !== undefined ? { from: amount(p.from), to: amount(p.to) } : {}), ...(p.district !== undefined ? { district: districtName(t, p.district) } : {}), ...(p.option ? { option: t("option." + p.option) } : {}),
   });

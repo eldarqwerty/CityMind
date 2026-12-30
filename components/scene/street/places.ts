@@ -1,5 +1,5 @@
 import { isBusiness, type Business, type Kind } from "@/sim/catalog";
-import { at, Cell, D, W, type Layout, type Rect } from "@/sim/layout";
+import { at, Cell, D, inside, W, type Layout, type Rect } from "@/sim/layout";
 import { hash01 } from "@/sim/rng";
 import type { Network } from "./network";
 
@@ -24,6 +24,8 @@ export interface Gate { x: number; z: number; closed: boolean; busy: boolean }
 export interface Door { x: number; z: number; ix: number; iz: number; y: number }
 export interface Place {
   id: string; kind: PlaceKind; cells: number[]; district: number;
+  /** footprint of a business of the player */
+  box?: Pick<Rect, "x" | "z" | "w" | "d">;
   /** centre in the scene and the direction the front looks */
   x: number; z: number; dx: number; dz: number;
   /** the street in front and the place on it where cars leave and join the lane */
@@ -117,6 +119,7 @@ export function playerPlaces(net: Network, built: Built[], others: Place[]): Pla
     if (!b.kind || !isBusiness(b.kind) || (b.progress ?? 1) < 1) continue;
     const a = ((b.rot ?? 0) * Math.PI) / 2, dx = Math.round(Math.sin(a)), dz = Math.round(Math.cos(a)), x = b.x + b.w / 2 - W / 2, z = b.z + b.d / 2 - D / 2, deep = dx ? b.w : b.d, kind = PLACE_OF[b.kind], cells: number[] = [];
     for (let cz = b.z; cz < b.z + b.d; cz++) for (let cx = b.x; cx < b.x + b.w; cx++) cells.push(at(cx, cz));
+    const beyond = !inside(b.x, b.z);
     let s = 0;
     const link = net.links.findIndex((l) => {
       if (l.dx !== -dz || l.dz !== dx) return false;
@@ -126,7 +129,9 @@ export function playerPlaces(net: Network, built: Built[], others: Place[]): Pla
     });
     const p = blank(kind, { x, z, dx, dz, cells, link, district: b.district ?? 0 }, s);
     // The state of the shop is a part of the name, so opening and closing is noticed
-    p.id = `own-${p.id}-${b.rot ?? 0}${b.disabled ? "-closed" : ""}`;
+    p.box = b;
+    if (beyond) p.cells = [];
+    p.id = `own-${beyond ? `${b.x}:${b.z}` : p.id}-${b.rot ?? 0}${b.disabled ? "-closed" : ""}`;
     if (kind === "shops") { row(p, b.x); if (b.disabled) p.doors = []; }
     else if (link >= 0 && !b.disabled && [...others, ...out].every((o) => !o.ways.length || o.link !== link || Math.abs(o.sIn - p.sIn) > 4.2)) drivable(p, net);
     out.push(p);

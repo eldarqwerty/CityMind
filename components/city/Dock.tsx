@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Hammer, Layers, Minus, Moon, Orbit, Plus, RotateCcw, RotateCw, Sun, SunMoon, Sunset, X } from "lucide-react";
+import { Hammer, LandPlot, Layers, Minus, Moon, Orbit, Plus, RotateCcw, RotateCw, Sun, SunMoon, Sunset, X } from "lucide-react";
 import { CATALOG, KINDS, type Category } from "@/sim/catalog";
 import { getLayout } from "@/sim/layout";
 import { LAYER_IDS, LAYERS, layerColor, layerRange, layerValue } from "@/sim/layers";
@@ -14,7 +14,7 @@ import { Menu, MenuItem } from "../ui/Menu";
 import { why } from "./Inspector";
 import { KIND_ICON } from "./kinds";
 
-const CATEGORIES: Category[] = ["housing", "business", "services", "infrastructure"];
+const CATEGORIES: Category[] = ["housing", "business", "services", "infrastructure", "resources"];
 const LIGHT = { day: Sun, sunset: Sunset, night: Moon, auto: SunMoon };
 
 function Tray({ onClose }: { onClose: () => void }) {
@@ -25,6 +25,7 @@ function Tray({ onClose }: { onClose: () => void }) {
     <div className="panel sheet mb-2 w-[min(calc(100vw-16px),640px)] p-2" data-tray>
       <div className="flex items-center gap-2"><Segmented label={t("build.category")} className="scroll flex-1 [scrollbar-width:none]" value={category} onChange={setCategory} options={CATEGORIES.map((c) => ({ value: c, label: t("category." + c) }))} /><IconButton label={t("ui.close")} onClick={onClose}><X size={16} /></IconButton></div>
       <ul className="scroll mt-2 flex gap-1 pb-1">
+        {category === "resources" ? <li className="flex-none"><button type="button" data-land onClick={() => { useUI.getState().set({ section: "construction", tool: null }); useUI.getState().fly({ type: "reset" }); onClose(); }} className="flex h-[74px] w-[104px] flex-col items-start justify-between rounded-md border border-dashed p-2 text-left hover:bg-[#1a2536]"><LandPlot size={18} className="text-warn" aria-hidden="true" /><span className="w-full"><span className="block text-xs">{t("plot.open")}</span></span></button></li> : null}
         {KINDS.filter((k) => CATALOG[k].category === category).map((k) => {
           const Icon = KIND_ICON[k], poor = cash < CATALOG[k].cost;
           return (

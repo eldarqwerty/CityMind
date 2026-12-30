@@ -1,5 +1,7 @@
 import { CATALOG, type Kind } from "@/sim/catalog";
 import { hash01 } from "@/sim/rng";
+import { bench, entrance, houseParts, playground, rooftop } from "./houses";
+import { siteParts } from "./sites";
 
 /** What the renderer needs to know about one object. Both the 3D scene and the 2D map draw this list. */
 export interface SceneBuilding {
@@ -9,15 +11,29 @@ export interface SceneBuilding {
   progress: number;
   disabled: boolean;
 }
-export type Geo = "box" | "prism" | "cyl" | "cool" | "dome" | "tree" | "spruce";
+export type Geo = "box" | "prism" | "cyl" | "cool" | "dome" | "cone" | "hip" | "tree" | "spruce";
 /** Facade patterns drawn by the shader. */
 export const enum Style { Plain, Residential, Glass, Bands, Industrial, Scaffold }
 export interface Part {
   geo: Geo; x: number; y: number; z: number; sx: number; sy: number; sz: number;
   ry: number; rx: number; color: number; style: Style; detail: boolean;
+  /** what comes out of the top of a chimney */
+  smoke?: "dark" | "steam" | "flame";
+  /** drawn by Outskirts.tsx because it moves */
+  move?: "beam"; phase?: number;
+}
+interface Extra { style?: Style; detail?: boolean; ry?: number; rx?: number; smoke?: Part["smoke"]; move?: "beam"; phase?: number }
+/** Tools for composing a building out of simple shapes. The middle of the footprint is 0, the ground is 0. */
+export interface Pen {
+  add: (geo: Geo, x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number, o?: Extra) => void;
+  box: (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number, style?: Style, detail?: boolean, ry?: number) => void;
+  tree: (x: number, z: number, s?: number) => void;
+  /** the same number for the same object and n */
+  r: (n: number) => number;
+  pick: <T>(list: T[], n?: number) => T;
 }
 
-const WALLS = [0xe9e2d6, 0xd9cfc1, 0xcfd6dc, 0xe3d3bd, 0xc9b8a6, 0xdfe3e6];
+const WALLS = [0xe9e2d6, 0xd9cfc1, 0xcfd6dc, 0xe3d3bd, 0xc9b8a6, 0xdfe3e6], ACCENTS = [0xc06a4a, 0x3f7f8c, 0xd9a441, 0x5a7f5f, 0x7a5f8f];
 const ROOFS = [0xa9563f, 0x8d4a3a, 0x5a6472, 0x6f4e3f];
 const GLASS = [0x7f9fbf, 0x6d8aa8, 0x8fb0c4, 0x5f7f9c, 0x93a7b8];
 const CONCRETE = 0xb9bec5, DARK = 0x77808a, WHITE = 0xf2f4f6, GRASS = 0x5f8f55, YELLOW = 0xe7b53c;
@@ -27,23 +43,24 @@ export function partsFor(b: SceneBuilding): Part[] {
   const [w, d] = CATALOG[b.kind].size;
   const r = (n: number) => hash01(b.seed, n);
   const pick = <T,>(list: T[], n = 0) => list[Math.floor(r(90 + n) * list.length)];
-  const add = (geo: Geo, x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number,
-    o: { style?: Style; detail?: boolean; ry?: number; rx?: number } = {}) =>
-    out.push({ geo, x, y, z, sx, sy, sz, color, style: o.style ?? Style.Plain, detail: o.detail ?? false, ry: o.ry ?? 0, rx: o.rx ?? 0 });
+  const add: Pen["add"] = (geo, x, y, z, sx, sy, sz, color, o = {}) =>
+    out.push({ geo, x, y, z, sx, sy, sz, color, style: o.style ?? Style.Plain, detail: o.detail ?? false, ry: o.ry ?? 0, rx: o.rx ?? 0, ...(o.smoke ? { smoke: o.smoke } : {}), ...(o.move ? { move: o.move, phase: o.phase } : {}) });
   const box = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number, style = Style.Plain, detail = false, ry = 0) =>
     add("box", x, y, z, sx, sy, sz, color, { style, detail, ry });
   const small = { detail: true };
   const tree = (x: number, z: number, s = 0.8) => add("tree", x, 0.04, z, s, s, s, 0xffffff, small);
+  const pen: Pen = { add, box, tree, r, pick };
   const vents = (x: number, y: number, z: number, sx: number, sz: number, n: number) => {
     for (let i = 0; i < n; i++)
       box(x + (r(20 + i) - 0.5) * sx * 0.7, y, z + (r(30 + i) - 0.5) * sz * 0.7, 0.16 + 0.2 * r(40 + i), 0.1 + 0.1 * r(50 + i), 0.16 + 0.14 * r(60 + i), 0x8d96a1, 0, true);
   };
+  const accent = pick(ACCENTS, 5), rail = r(77) < 0.4 ? 0x9fb7c4 : r(78) < 0.5 ? accent : 0xb9c0c6;
   const balconies = (x: number, z: number, sx: number, h: number, side: 1 | -1) => {
     const floors = Math.min(9, Math.floor(h / 0.3));
     const cols = Math.max(1, Math.floor(sx / 0.75));
     for (let f = 1; f < floors; f++)
       for (let c = 0; c < cols; c++)
-        box(x + (c - (cols - 1) / 2) * (sx / cols), f * 0.3 + 0.02, z + side * 0.05, 0.34, 0.1, 0.1, 0xaab4be, 0, true);
+        { const bx = x + (c - (cols - 1) / 2) * (sx / cols), y = f * 0.3 + 0.01; box(bx, y, z + side * 0.07, 0.36, 0.022, 0.15, 0xe8e6e0, 0, true); box(bx, y + 0.02, z + side * 0.14, 0.36, 0.085, 0.012, rail, 0, true); }
   };
   const h = b.height * (1 + 0.18 * (b.level - 1));
 
@@ -61,41 +78,33 @@ export function partsFor(b: SceneBuilding): Part[] {
   }
 
   switch (b.kind) {
-    case "house": {
-      const n = b.variant === 3 ? 3 : b.variant === 1 ? 1 : 2;
-      const bw = n === 3 ? 0.54 : n === 2 ? 0.7 : 1.25;
-      for (let i = 0; i < n; i++) {
-        const x = (i - (n - 1) / 2) * (n === 3 ? 0.55 : 0.9), z = n === 2 ? (r(i) - 0.5) * 0.4 : -0.1;
-        const bh = h * (0.62 + 0.12 * r(i + 4)), bd = n === 1 ? 0.8 : 1;
-        box(x, 0, z, bw, bh, bd, pick(WALLS, n === 3 ? 0 : i), Style.Residential);
-        add("prism", x, bh, z, bw + 0.1, 0.34, bd + 0.12, pick(ROOFS, n === 3 ? 0 : i));
-        box(x + bw * 0.28, bh + 0.08, z - 0.15, 0.08, 0.3, 0.08, 0x7c5a4c, 0, true);
-      }
-      if (n === 1) { box(0.42, 0, 0.42, 0.5, 0.34, 0.5, pick(WALLS), Style.Residential); box(0.42, 0.34, 0.42, 0.56, 0.04, 0.56, DARK, 0, true); }
-      tree(-0.75, 0.75, 0.6); tree(0.78, -0.7, 0.5);
-      break;
-    }
+    case "house": houseParts(pen, h, b.variant); break;
     case "apartments": {
       const c = pick(WALLS), c2 = pick(WALLS, 3), s = Style.Residential;
       const slab = (x: number, z: number, sx: number, sz: number, sh: number, col = c) => {
         box(x, 0, z, sx, sh, sz, col, s);
         box(x, sh, z, sx + 0.06, 0.06, sz + 0.06, DARK);
+        box(x, 0, z, sx + 0.03, 0.07, sz + 0.03, 0x8d8a84);
+        rooftop(pen, x, sh + 0.06, z, sx, sz, Math.round(x * 7 + z * 3) & 7);
         vents(x, sh + 0.06, z, sx, sz, 2);
       };
-      if (b.variant === 0) { slab(0, -0.85, 2.6, 0.85, h); slab(-0.88, 0.45, 0.85, 1.7, h * 0.72, c2); balconies(0.3, -0.42, 1.7, h, 1); }
-      else if (b.variant === 1) { slab(0, -0.9, 2.6, 0.75, h); slab(-0.95, 0.35, 0.7, 1.75, h * 0.8); slab(0.95, 0.35, 0.7, 1.75, h * 0.8); balconies(0, -0.52, 1.2, h, 1); }
-      else if (b.variant === 2) { slab(-0.75, 0, 0.85, 2.5, h, c2); slab(0.75, 0, 0.85, 2.5, h * 0.86); }
-      else { slab(-0.7, -0.6, 1.2, 1.2, h * 1.15); slab(0.65, -0.6, 1.3, 1.2, h * 0.85, c2); slab(-0.1, 0.75, 2.4, 0.9, h * 0.55); balconies(0.65, 0.0, 1.2, h * 0.85, 1); }
+      /** Coloured strip with the windows of the staircase over a door. */
+      const stairs = (x: number, z: number, sh: number) => { box(x, 0, z, 0.36, sh + 0.12, 0.05, accent, Style.Bands); entrance(pen, x, z + 0.025, accent); };
+      if (b.variant === 0) { slab(0, -0.85, 2.6, 0.85, h); slab(-0.88, 0.45, 0.85, 1.7, h * 0.72, c2); balconies(0.42, -0.42, 1.5, h, 1); stairs(-0.2, -0.41, h); playground(pen, 0.75, 0.75); bench(pen, 0.2, 0.25); box(0.35, 0.01, 0.05, 1.7, 0.012, 0.16, 0xc3b8a4, 0, true); }
+      else if (b.variant === 1) { slab(0, -0.9, 2.6, 0.75, h); slab(-0.95, 0.35, 0.7, 1.75, h * 0.8); slab(0.95, 0.35, 0.7, 1.75, h * 0.8); balconies(-0.3, -0.52, 0.6, h, 1); stairs(0.25, -0.51, h); playground(pen, 0, 0.95); bench(pen, 0, 0.35); }
+      else if (b.variant === 2) { slab(-0.75, 0, 0.85, 2.5, h, c2); slab(0.75, 0, 0.85, 2.5, h * 0.86); entrance(pen, -0.75, 1.25, accent); entrance(pen, 0.75, 1.25, accent); for (const x of [-0.75, 0.75]) box(x, 0.4, 1.25, 0.18, h * (x < 0 ? 1 : 0.86) - 0.4, 0.03, accent, Style.Bands); for (let i = 0; i < 3; i++) bench(pen, 0, -0.7 + i * 0.6, "z"); box(0, 0.01, 0.1, 0.24, 0.012, 2.4, 0xc3b8a4, 0, true); }
+      else { slab(-0.7, -0.6, 1.2, 1.2, h * 1.15); slab(0.65, -0.6, 1.3, 1.2, h * 0.85, c2); slab(-0.1, 0.75, 2.4, 0.9, h * 0.55); balconies(0.85, 0.0, 0.7, h * 0.85, 1); entrance(pen, 0.3, 0, accent); entrance(pen, -0.6, 1.2, accent); entrance(pen, 0.4, 1.2, accent); box(-0.7, h * 1.15 - 0.22, -0.6, 1.23, 0.14, 1.23, accent); }
       tree(b.variant === 3 ? 1.25 : 0.2, 0.7, 0.65); tree(b.variant === 3 ? -1.3 : 0.35, 1.15, 0.55);
       break;
     }
     case "tower": {
       const c = pick(WALLS), g = pick(GLASS);
       box(0, 0, 0, 2.5, 0.5, 2.5, 0x9aa3ad, Style.Bands);
-      if (b.variant === 0) { box(0, 0.5, 0, 1.5, h - 0.5, 1.5, c, Style.Residential); box(0, h, 0, 1.0, 0.5, 1.0, g, Style.Glass); balconies(0, 0.75, 1.5, h, 1); }
-      else if (b.variant === 1) { box(-0.6, 0.5, -0.4, 1, h - 0.5, 1, c, Style.Residential); box(0.6, 0.5, 0.4, 1, h * 0.8 - 0.5, 1, c, Style.Residential); box(-0.6, h, -0.4, 0.7, 0.3, 0.7, DARK); balconies(0.6, 0.9, 1, h * 0.7, 1); }
-      else if (b.variant === 2) { box(0, 0.5, 0, 2.2, h * 0.75, 0.95, c, Style.Residential); box(-0.35, h * 0.75 + 0.5, 0, 1.3, h * 0.2, 0.95, c, Style.Residential); balconies(0, 0.48, 2.1, h * 0.75, 1); }
+      if (b.variant === 0) { box(0, 0.5, 0, 1.5, h - 0.5, 1.5, c, Style.Residential); box(0, h, 0, 1.0, 0.5, 1.0, g, Style.Glass); balconies(0, 0.75, 1.5, h, 1); for (const s of [-1, 1]) box(s * 0.77, 0.5, 0, 0.05, h - 0.4, 0.4, accent, Style.Bands); }
+      else if (b.variant === 1) { box(-0.6, 0.5, -0.4, 1, h - 0.5, 1, c, Style.Residential); box(0.6, 0.5, 0.4, 1, h * 0.8 - 0.5, 1, c, Style.Residential); box(-0.6, h, -0.4, 0.7, 0.3, 0.7, DARK); balconies(0.6, 0.9, 1, h * 0.7, 1); for (let i = 1; i < 4; i++) { box(-0.6, 0.5 + ((h - 0.5) * i) / 4, -0.4, 1.05, 0.06, 1.05, accent); } }
+      else if (b.variant === 2) { box(0, 0.5, 0, 2.2, h * 0.75, 0.95, c, Style.Residential); box(-0.35, h * 0.75 + 0.5, 0, 1.3, h * 0.2, 0.95, c, Style.Residential); balconies(0, 0.48, 2.1, h * 0.75, 1); rooftop(pen, 0.75, h * 0.75 + 0.5, 0, 0.6, 0.9); box(1.1, 0.5, 0, 0.05, h * 0.75, 0.3, accent, Style.Bands); }
       else { box(0, 0.5, 0, 1.45, h - 0.5, 1.45, g, Style.Glass, false, Math.PI / 4); box(0, h, 0, 1.55, 0.08, 1.55, WHITE, 0, false, Math.PI / 4); }
+      entrance(pen, 0, 1.25, accent); for (const s of [-1, 1]) { box(s * 0.8, 0.5, 0.95, 0.7, 0.07, 0.4, 0x5f8f55, 0, true); bench(pen, s * 0.7, 1.4); }
       vents(0, h + 0.05, 0, 0.9, 0.9, 3); tree(1.3, 1.3, 0.5); tree(-1.3, 1.3, 0.5);
       break;
     }
@@ -140,7 +149,7 @@ export function partsFor(b: SceneBuilding): Part[] {
       for (let i = 0; i < 4; i++) add("prism", -1.42 + i * 0.75, h, -0.15, 0.74, 0.36, 2.1, 0x68727c);
       for (let i = 0; i < 2; i++) {
         const ch = h * 2.1 + r(i) * 0.8;
-        add("cyl", 1.55, 0, -0.9 + i * 0.6, 0.24, ch, 0.24, 0xc9c5bd); add("cyl", 1.55, ch - 0.35, -0.9 + i * 0.6, 0.27, 0.16, 0.27, 0xc05643, small);
+        add("cyl", 1.55, 0, -0.9 + i * 0.6, 0.24, ch, 0.24, 0xc9c5bd, { smoke: "dark" }); add("cyl", 1.55, ch - 0.35, -0.9 + i * 0.6, 0.27, 0.16, 0.27, 0xc05643, small);
       }
       add("cyl", 1.5, 0, 0.75, 0.7, 0.75, 0.7, 0xd4d8db); box(-0.7, 0, 1.13, 1.4, 0.55, 0.5, 0x7f8a95, Style.Bands);
       vents(-0.3, h, 0.6, 2.4, 0.5, 2);
@@ -220,8 +229,8 @@ export function partsFor(b: SceneBuilding): Part[] {
       break;
     }
     case "powerplant": {
-      for (const s of [0, 1]) add("cool", -1.45 + s * 1.5, 0, -0.75, 1.35, h * 1.35, 1.35, 0xd9d6cf);
-      box(1.45, 0, 0.1, 1.6, h * 0.9, 2.2, 0x9fa9b2, Style.Industrial); add("cyl", 1.9, 0, -1.35, 0.26, h * 2.2, 0.26, 0xcfccc4); add("cyl", 1.9, h * 2, -1.35, 0.29, 0.2, 0.29, 0xc05643);
+      for (const s of [0, 1]) add("cool", -1.45 + s * 1.5, 0, -0.75, 1.35, h * 1.35, 1.35, 0xd9d6cf, { smoke: "steam" });
+      box(1.45, 0, 0.1, 1.6, h * 0.9, 2.2, 0x9fa9b2, Style.Industrial); add("cyl", 1.9, 0, -1.35, 0.26, h * 2.2, 0.26, 0xcfccc4, { smoke: "dark" }); add("cyl", 1.9, h * 2, -1.35, 0.29, 0.2, 0.29, 0xc05643);
       box(-0.9, 0, 1.1, 2.4, h * 0.4, 0.9, 0x7f8a95, Style.Bands); for (let i = 0; i < 3; i++) add("cyl", -1.9 + i * 0.5, 0, 0.35, 0.36, 0.42, 0.36, 0xd4d8db, small);
       break;
     }
@@ -236,6 +245,7 @@ export function partsFor(b: SceneBuilding): Part[] {
       add("cyl", 0, 0.24 + h * 0.7, -0.25, 1, 0.4, 1, 0xece4d3); add("dome", 0, 0.64 + h * 0.7, -0.25, 1.05, 1, 1.05, 0x5b8f8a); add("cyl", 0, 1.1 + h * 0.7, -0.25, 0.04, 0.9, 0.04, YELLOW, small);
       break;
     }
+    case "oilwell": case "mine": case "quarry": case "farm": siteParts(pen, b.kind); break;
     case "road": break;
   }
   if (b.level > 1 && b.kind !== "park" && b.kind !== "solar") box(-w / 2 + 0.25, 0, d / 2 - 0.2, 0.1, 0.5 + 0.25 * b.level, 0.1, 0x49c6ff, 0, true);

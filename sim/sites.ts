@@ -1,4 +1,5 @@
-import { CATALOG, isBusiness, type Kind } from "./catalog";
+import { CATALOG, isBusiness, isResource, type Kind } from "./catalog";
+import { DEPOSIT_OF, districtAt, plotsOf } from "./land";
 import { at, Cell, getLayout } from "./layout";
 import { checkBuild, footprint, frontage, onCrossing } from "./placement";
 import type { CityState } from "./types";
@@ -25,9 +26,28 @@ export function findSites(state: CityState, kind: Exclude<Kind, "road">, count =
     }
   };
   const values = districts.map((_, i) => value(i));
-  const best: Site[] = [];
+  const best: (Site & { w: number; d: number })[] = [];
   const free = { ...state, cash: Infinity };
-  const turns = isBusiness(kind) ? [0, 1, 2, 3] : spec.size[0] === spec.size[1] ? [0] : [0, 1];
+  /** Free places on bought land. Deposits are used by extraction, other buildings come here when the city is full. */
+  const outside = () => {
+    for (const id of state.land) {
+      const p = plotsOf(state.seed)[id], layout = getLayout(state.seed);
+      if (isResource(kind) && p.deposit !== DEPOSIT_OF[kind]) continue;
+      for (let z = p.z; z < p.z + p.d; z++) for (let x = p.x; x < p.x + p.w; x++) {
+        const district = districtAt(layout, x, z);
+        if (best.length >= count || (only !== undefined && district !== only)) continue;
+        for (const rot of turns) {
+          const plot = { x, z, ...footprint(kind, rot) };
+          if (best.some((b) => b.x < x + plot.w && x < b.x + b.w && b.z < z + plot.d && z < b.z + b.d) || checkBuild(free, kind, x, z, rot).errors.length || ((isBusiness(kind) || isResource(kind)) && frontage(state, plot, rot) < (isBusiness(kind) ? spec.size[0] : 2))) continue;
+          best.push({ x, z, rot, district, score: Math.round(values[district] * 10) / 10, w: plot.w, d: plot.d });
+          break;
+        }
+      }
+    }
+  };
+  const turns = isBusiness(kind) || isResource(kind) ? [0, 1, 2, 3] : spec.size[0] === spec.size[1] ? [0] : [0, 1];
+  const done = () => best.slice(0, count).map(({ x, z, rot, district, score }): Site => ({ x, z, rot, district, score }));
+  if (isResource(kind)) { outside(); return done(); }
   const order = values.map((v, i) => [v, i] as const).filter(([, i]) => only === undefined || i === only).toSorted((a, b) => b[0] - a[0]);
   for (const [v, district] of order) {
     let found = 0;
@@ -42,14 +62,15 @@ export function findSites(state: CityState, kind: Exclude<Kind, "road">, count =
             if (isBusiness(kind) && (frontage(state, plot, rot) < spec.size[0] || onCrossing(state, plot, rot))) continue;
             const near = best.some((b) => b.district === district && Math.abs(b.x - x) < 6 && Math.abs(b.z - z) < 6);
             if (near) continue;
-            best.push({ x, z, rot, district, score: Math.round(v * 10) / 10 });
+            best.push({ x, z, rot, district, score: Math.round(v * 10) / 10, w: plot.w, d: plot.d });
             found++;
             break;
           }
         }
     if (best.length >= count) break;
   }
-  return best.slice(0, count);
+  if (best.length < count) outside();
+  return done();
 }
 
 /** Residents and half of the workers of a district are its customers. */

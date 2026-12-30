@@ -4,11 +4,13 @@ import * as THREE from "three";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import { CATALOG } from "@/sim/catalog";
+import { cellKey, plotsOf } from "@/sim/land";
 import { D, W, type Layout, type Rect } from "@/sim/layout";
 import { ladder, Pace, type Tier } from "@/lib/pace";
 import { useUI, type Ghost } from "@/lib/ui";
 import { CityMeshes } from "./CityMeshes";
-import { DistrictOverlay, Hologram, Outline, Picker, Reach, RouteLines, topOf } from "./Overlays";
+import { Outskirts } from "./Outskirts";
+import { DistrictOverlay, Hologram, Outline, PlotFrame, Picker, Reach, RouteLines, topOf } from "./Overlays";
 import type { SceneBuilding } from "./parts";
 import { Rig, type SceneMode } from "./Rig";
 import { Street } from "./street/Street";
@@ -19,6 +21,8 @@ export interface CityViewProps {
   buildings: SceneBuilding[];
   roads: Rect[];
   congestion: number;
+  /** numbers of the bought plots around the city */
+  land: number[];
   /** how busy the pavements of each district are, 0 to 1 */
   crowd: number[];
   /** one colour per district while a heat layer is on */
@@ -26,6 +30,8 @@ export interface CityViewProps {
   routes: boolean;
   preview: { ghost: Ghost; ok: boolean; bad: { x: number; z: number }[] } | null;
   districtNames: string[];
+  /** spoken names of the plots on the 2D map */
+  plotNames?: string[];
   districtValues: string[] | null;
   onCell: (cell: { x: number; z: number }) => void;
   label: string;
@@ -38,8 +44,8 @@ function Buildings({ layout, buildings, roads }: Pick<CityViewProps, "layout" | 
   useEffect(() => () => meshes.dispose(), [meshes]);
   useEffect(() => {
     const cleared = new Set<number>();
-    for (const r of [...buildings, ...roads]) for (let z = r.z; z < r.z + r.d; z++) for (let x = r.x; x < r.x + r.w; x++) cleared.add(z * W + x);
-    if (meshes.update(buildings, (x, z) => cleared.has(z * W + x))) gl.shadowMap.needsUpdate = true;
+    for (const r of [...buildings, ...roads]) for (let z = r.z; z < r.z + r.d; z++) for (let x = r.x; x < r.x + r.w; x++) cleared.add(cellKey(x, z));
+    if (meshes.update(buildings, (x, z) => cleared.has(cellKey(x, z)))) gl.shadowMap.needsUpdate = true;
   }, [meshes, buildings, roads, gl]);
   const last = useRef(0);
   useFrame(({ clock }) => {
@@ -102,6 +108,7 @@ export default function CityCanvas({ mode, onReady, onLost, ...p }: CityViewProp
   const [initialDpr] = useState(() => Math.min(devicePixelRatio || 1, 1.5));
   const chosen = selection?.type === "building" ? p.buildings.find((b) => b.id === selection.id) : undefined;
   const hovered = hover?.type === "building" && hover.id !== chosen?.id ? p.buildings.find((b) => b.id === hover.id) : undefined;
+  const plot = selection?.type === "plot" ? plotsOf(p.layout.seed)[selection.id] : undefined;
   const reach = p.preview && p.preview.ghost.kind !== "road" ? { ...p.preview.ghost, radius: CATALOG[p.preview.ghost.kind].radius } : chosen ? { ...chosen, radius: CATALOG[chosen.kind].radius } : null;
   return (
     <Canvas
@@ -116,6 +123,7 @@ export default function CityCanvas({ mode, onReady, onLost, ...p }: CityViewProp
       <Atmosphere far={mode === "landing" ? 210 : 300} />
       <Ground layout={p.layout} roads={p.roads} />
       <Surroundings layout={p.layout} />
+      <Outskirts layout={p.layout} land={p.land} roads={p.roads} buildings={p.buildings} />
       <River layout={p.layout} />
       <Bridges layout={p.layout} />
       <Buildings layout={p.layout} buildings={p.buildings} roads={p.roads} />
@@ -124,6 +132,7 @@ export default function CityCanvas({ mode, onReady, onLost, ...p }: CityViewProp
       {p.routes ? <RouteLines layout={p.layout} /> : null}
       {mode === "city" ? (
         <>
+          {plot ? <PlotFrame p={plot} /> : null}
           {chosen ? <Outline b={chosen} color="#49c6ff" /> : null}
           {hovered ? <Outline b={hovered} color="#f4f7fc" /> : null}
           {reach && reach.radius && reach.radius < 60 ? <Reach x={reach.x + reach.w / 2} z={reach.z + reach.d / 2} radius={reach.radius} /> : null}
