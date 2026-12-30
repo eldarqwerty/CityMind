@@ -6,10 +6,10 @@ import { noiseTexture } from "../nature/noise";
 import { Batch } from "./batch";
 import { patched, type StreetModels } from "./models";
 import { METRE } from "./places";
-import { banks, catchAt, crowAt, ESCORT, escortAt, FLOCK, gullAt, leapAt, Leaps, pigeonAt, SCHOOL, swimmerAt, WATER, type Bird, type Habitat, type Stand } from "./wildlife";
+import { banks, BENDS, catchAt, crowAt, dolphinAt, ESCORT, escortAt, FISH as SPECIES, fishOf, FLOCK, gullAt, leapAt, Leaps, pigeonAt, POD, sharkAt, SCHOOL, swimmerAt, WATER, type Bird, type Habitat, type Stand, type Swimmer } from "./wildlife";
 
 /** Animals are drawn a little larger than they are, otherwise nobody would notice them. */
-const BIRD = METRE * 1.4, FISH = METRE * 2.1;
+const BIRD = METRE * 1.4, FISH = METRE * 2.3, DOLPHIN = METRE * 7, SHARK = METRE * 7.6;
 const FEATHERS = [0xffffff, 0xffffff, 0xc4c8d0, 0xe8c9a8, 0xffffff].map((c, i) => new THREE.Color(c).multiplyScalar(i === 4 ? 2.4 : 1));
 const GLOW = "totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.08;";
 
@@ -30,27 +30,33 @@ const perchMaterial = () => patched("perch", null, {
   head: "", color: "vColor.rgb *= instanceColor;",
   move: "if (uv.y < 0.6) { float c = cos(aState.x), s = sin(aState.x), y = transformed.y - aState.y; transformed.yz = vec2(aState.y + y * c - transformed.z * s, transformed.z * c + y * s); }",
 }, { glow: GLOW });
-const BEND = "transformed.x += aState.y * (0.25 - transformed.z) * (0.25 - transformed.z) * sin(aState.x + transformed.z * 5.0);";
-/** aState: phase and strength of the tail, pitch. */
+/** aState: phase and strength of the tail, pitch, 1 when the tail beats up and down. */
+const BEND = `{ float bend = aState.y * (0.25 - transformed.z) * (0.25 - transformed.z) * sin(aState.x + transformed.z * 5.0); if (aState.w > 0.5) transformed.y += bend * 0.8; else transformed.x += bend;
+  float c = cos(aState.z), s = sin(aState.z); transformed.yz = vec2(transformed.y * c + transformed.z * s, transformed.z * c - transformed.y * s); }`;
 const fishMaterial = () => patched("fish", 0.22, {
-  head: "", color: "", move: `${BEND} { float c = cos(aState.z), s = sin(aState.z); transformed.yz = vec2(transformed.y * c + transformed.z * s, transformed.z * c - transformed.y * s); }`,
+  head: "", color: "", move: BEND,
 }, { glow: GLOW });
 
-/** The water is not transparent, so fish under it are flat pictures on its surface. They vanish at a low angle, when the water only mirrors the sky. aState.z: depth. */
+/**
+ * The water is not transparent. Whatever swims below it is seen through the surface: every point moves along the line of sight to just above the water,
+ * so shape and perspective stay right. The order of the points along that line stays too. At a low angle the water only mirrors the sky.
+ */
 const swimMaterial = () => new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, vertexColors: true, uniforms: { uNight: uniforms.uNight, uTime: uniforms.uTime },
-  vertexShader: `attribute vec4 aState; uniform float uTime; varying vec3 vC, vW; varying float vDeep;
+  transparent: true, vertexColors: true, uniforms: { uNight: uniforms.uNight, uTime: uniforms.uTime },
+  vertexShader: `attribute vec4 aState; uniform float uTime; varying vec3 vC, vW, vN; varying float vDeep;
     void main() {
-      vec3 transformed = position; transformed.x *= 1.9; ${BEND}
-      transformed.y *= 0.06; vC = color.rgb; vDeep = aState.z;
-      vec4 w = instanceMatrix * vec4(transformed, 1.0);
-      w.xz += 0.0022 * vec2(sin(w.z * 70.0 + uTime * 2.6), cos(w.x * 60.0 + uTime * 2.1));
-      vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
+      vec3 transformed = position; ${BEND}
+      vec4 w = instanceMatrix * vec4(transformed, 1.0); vec3 middle = instanceMatrix[3].xyz;
+      vC = color.rgb; vDeep = ${WATER.toFixed(2)} - w.y; vN = mat3(instanceMatrix) * normal;
+      w.xz += min(vDeep, 0.1) * 0.03 * vec2(sin(w.z * 60.0 + uTime * 2.6), cos(w.x * 52.0 + uTime * 2.1));
+      vec3 ray = w.xyz - cameraPosition; float far = length(ray), t = (${WATER.toFixed(2)} - cameraPosition.y) / min(ray.y, -0.001) * far;
+      vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + ray / far * (min(t, far) - 0.03 + 0.08 * clamp(far - length(middle - cameraPosition), -0.25, 0.25)), 1.0);
     }`,
-  fragmentShader: `uniform float uNight; varying vec3 vC, vW; varying float vDeep;
+  fragmentShader: `uniform float uNight, uTime; varying vec3 vC, vW, vN; varying float vDeep;
     void main() {
-      float steep = normalize(cameraPosition - vW).y;
-      gl_FragColor = vec4(mix(vC * 0.42, vec3(0.008, 0.04, 0.05), 0.3 + 0.5 * vDeep) * (1.0 - 0.85 * uNight), smoothstep(0.1, 0.55, steep) * (0.88 - 0.42 * vDeep) * (1.0 - 0.5 * uNight));
+      if (vDeep < 0.0) discard;
+      float steep = normalize(cameraPosition - vW).y, light = 0.62 + 0.5 * normalize(vN).y, caustic = 0.9 + 0.22 * sin(vW.x * 38.0 + uTime * 1.7 + 2.0 * sin(vW.z * 27.0 - uTime)) * step(0.0, vN.y), murk = 1.0 - exp(-vDeep * 6.5);
+      gl_FragColor = vec4(mix(vC * light * caustic, vec3(0.012, 0.085, 0.11), 0.2 + 0.72 * murk) * (1.0 - 0.85 * uNight), smoothstep(0.08, 0.42, steep) * (0.97 - 0.55 * murk) * (1.0 - 0.4 * uNight));
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
@@ -82,19 +88,19 @@ export class Animals {
   readonly group = new THREE.Group();
   readonly leaps: Leaps;
   private air = {} as Record<Kind, Batch>; private feet = {} as Record<Kind, Batch>;
-  private fish: Batch[]; private swim: Batch[]; private rings: Batch; private drops: Batch; private all: Batch[];
+  private fish: Batch[]; private swim: Batch[]; private sea: Batch[]; private seaSwim: Batch[]; private rounds: number[] = []; private rings: Batch; private drops: Batch; private all: Batch[];
   private made: (THREE.Material | THREE.BufferGeometry)[];
   constructor(models: StreetModels, private layout: Layout) {
     this.leaps = new Leaps(layout);
     const fly = flyMaterial(), perch = perchMaterial(), fish = fishMaterial(), swim = swimMaterial(), ring = ringMaterial(), drop = new THREE.MeshLambertMaterial({ color: 0xe6f2f4 });
     const square = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), ball = new THREE.IcosahedronGeometry(1, 0);
     for (const k of ["gull", "pigeon", "crow"] as const) { this.air[k] = new Batch("fly_" + k, models["bird_" + k], fly, 130); this.feet[k] = new Batch("sit_" + k, models[`bird_${k}_sit`], perch, 130); }
-    this.fish = ["fish_carp", "fish_asp"].map((k) => new Batch(k, models[k], fish, 16));
-    this.swim = ["fish_carp", "fish_asp"].map((k) => new Batch("swim_" + k, models[k], swim, 80));
+    this.fish = SPECIES.map(([k]) => new Batch(k, models[k], fish, 12)); this.sea = ["sea_dolphin", "sea_shark"].map((k) => new Batch(k, models[k], fish, POD));
+    this.swim = SPECIES.map(([k]) => new Batch("swim_" + k, models[k], swim, 44)); this.seaSwim = ["sea_dolphin", "sea_shark"].map((k) => new Batch("swim_" + k, models[k], swim, POD));
     this.rings = new Batch("rings", square, ring, 40); this.drops = new Batch("drops", ball, drop, 300);
-    this.all = [...Object.values(this.air), ...Object.values(this.feet), ...this.fish, ...this.swim, this.rings, this.drops];
+    this.all = [...Object.values(this.air), ...Object.values(this.feet), ...this.fish, ...this.swim, ...this.sea, ...this.seaSwim, this.rings, this.drops];
     this.made = [fly, perch, fish, swim, ring, drop, square, ball];
-    this.rings.mesh.renderOrder = 2; for (const s of this.swim) s.mesh.renderOrder = 1;
+    this.rings.mesh.renderOrder = 2; for (const s of [...this.swim, ...this.seaSwim]) s.mesh.renderOrder = 1;
     this.group.add(...this.all.map((b) => b.mesh));
   }
   dispose() { for (const b of this.all) b.dispose(); for (const m of this.made) m.dispose(); }
@@ -131,13 +137,29 @@ export class Animals {
       for (const s of home.schools) {
         const [top, bottom] = banks(this.layout, s.x);
         if (away(s.x, s.side ? bottom - 1 : top + 1) > range * 0.8 + 3) continue;
-        for (let i = 0; i < SCHOOL; i++) {
+        const kind = fishOf(s.id);
+        for (let i = 0; i < SPECIES[kind][1]; i++) {
           const p = swimmerAt(this.layout, s, i, time), q = swimmerAt(this.layout, s, i, time + 0.2), n = Math.hypot(q.x - p.x, q.z - p.z) || 1, id = s.id * SCHOOL + i;
-          if (away(p.x, p.z) < range * 0.8 && seen(p.x, p.z, 0.8)) this.swim[s.id % 3 ? 1 : 0].add(p.x, WATER + 0.006, p.z, (q.x - p.x) / n, (q.z - p.z) / n, FISH * (0.95 + 0.6 * hash01(id, 143)), null, time * 5 + id, 0.55, p.deep);
+          if (away(p.x, p.z) < range * 0.8 && seen(p.x, p.z, 0.8)) this.swim[kind].add(p.x, WATER - 0.022 - 0.09 * p.deep, p.z, (q.x - p.x) / n, (q.z - p.z) / n, FISH * (0.95 + 0.5 * hash01(id, 143)), null, time * 5 + id, 0.6 * BENDS[kind]);
         }
       }
+      // Dolphins and the shark are drawn twice: what is above the water and what is seen through it
+      const large = (kind: 0 | 1, p: Swimmer, size: number, beat: number, power: number) => { for (const b of [this.sea[kind], this.seaSwim[kind]]) b.add(p.x, p.y, p.z, p.dx, p.dz, size, null, beat, power, p.pitch, kind ? 0 : 1); };
+      for (let i = 0; i < POD; i++) {
+        const p = dolphinAt(this.layout, i, time), size = DOLPHIN * (i === 4 ? 0.62 : 0.92 + 0.16 * hash01(i, 162));
+        // Splashes where it leaves the water and where it comes back
+        const now = p.round * 2 + (p.phase < 0.5 ? 0 : 1);
+        if (this.rounds[i] !== undefined && this.rounds[i] !== now && dt > 0 && away(p.x, p.z) < range * 1.6) this.leaps.splash(p.x, p.z, p.phase < 0.5 ? 0.8 : 1.25);
+        this.rounds[i] = now;
+        if (away(p.x, p.z) < range * 1.6 && seen(p.x, p.z, 0.8)) large(0, p, size, time * 6 + i, 0.7);
+      }
+      const shark = sharkAt(this.layout, time);
+      if (away(shark.x, shark.z) < range * 1.6 && seen(shark.x, shark.z, 0.8)) {
+        large(1, shark, SHARK, time * 3.4, 0.6);
+        for (const k of [0, 0.5]) { const age = (time * 0.7 + k) % 1; this.rings.add(shark.x - shark.dx * age * 0.42, WATER + 0.009, shark.z - shark.dz * age * 0.42, 0, 1, 0.3, null, age, 0.3, k * 9); }
+      }
       this.leaps.step(dt, time, focus);
-      for (const l of this.leaps.list) { const p = leapAt(l); this.fish[l.kind].add(p.x, p.y, p.z, l.dx, l.dz, FISH * l.size, null, l.age * 26, 0.9, p.pitch); }
+      for (const l of this.leaps.list) { const p = leapAt(l); this.fish[l.kind].add(p.x, p.y, p.z, l.dx, l.dz, FISH * l.size, null, l.age * 26, BENDS[l.kind], p.pitch); }
       for (const s of this.leaps.splashes) {
         this.rings.add(s.x, WATER + 0.009, s.z, 0, 1, 0.75 * s.power, null, s.age / 2.4, s.power, s.id * 1.7);
         if (s.age < 0.7) for (let k = 0; k < 12; k++) {
@@ -152,7 +174,7 @@ export class Animals {
         if (u === null) return;
         // Out of the water on the line, then over to the bucket
         const v = Math.max(0, (u - 0.62) / 0.38), [bx, bz] = spot(0.62, 0.05), up = Math.min(1, u / 0.6);
-        this.fish[i % 2].add(fx + (bx - fx) * v, WATER + (0.68 * up) * (1 - v) + (0.57 + 0.12) * v + 0.1 * Math.sin(v * Math.PI) - 0.07 * v, fz + (bz - fz) * v, a.dx, a.dz, FISH * 0.62, null, time * 22, 1.4 * (1 - 0.5 * v), Math.PI / 2);
+        this.fish[(i * 3) % SPECIES.length].add(fx + (bx - fx) * v, WATER + (0.68 * up) * (1 - v) + (0.57 + 0.12) * v + 0.1 * Math.sin(v * Math.PI) - 0.07 * v, fz + (bz - fz) * v, a.dx, a.dz, FISH * 0.62, null, time * 22, 1.4 * (1 - 0.5 * v), Math.PI / 2);
       });
     }
     for (const b of this.all) b.flush();

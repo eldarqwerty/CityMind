@@ -3,7 +3,8 @@ import { plotAt, plotsOf, type Deposit, type Plot } from "@/sim/land";
 import { at, Cell, D, inside, W, type Layout, type Rect } from "@/sim/layout";
 import { hash01 } from "@/sim/rng";
 import { ROW, TILE, tileOf } from "../ground";
-import { uniforms } from "../materials";
+import { groundsOf } from "../grounds";
+import { SNOW, uniforms } from "../materials";
 import { LAND, NOISE, noise, noiseTexture, smooth } from "./noise";
 import { leafColor, Tree, type Spot } from "./trees";
 
@@ -63,10 +64,10 @@ const RIPPLE = "#include <normal_fragment_maps>\nnormal = normalize(normal + (vi
 export function terrainMaterial() {
   const m = new THREE.MeshLambertMaterial();
   m.onBeforeCompile = (s) => {
-    s.uniforms.uNoise = { value: noiseTexture() }; s.uniforms.uDetail = uniforms.uDetail;
+    s.uniforms.uNoise = { value: noiseTexture() }; s.uniforms.uDetail = uniforms.uDetail; s.uniforms.uSnow = uniforms.uSnow;
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float aSand; varying float vSand; varying vec3 vGround, vUp;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSand = aSand; vGround = position; vUp = normal;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying float vSand; varying vec3 vGround, vUp; vec2 gRipple = vec2(0.0);${NOISE}${LAND}`)
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying float vSand; varying vec3 vGround, vUp; vec2 gRipple = vec2(0.0);${NOISE}${LAND}${SNOW}`)
       .replace("#include <color_fragment>", `{ float w = pixel(vGround.xz);
         diffuseColor.rgb = landColor(vGround.xz, vSand, w, gRipple);
         // Bare rock on steep slopes, wet sand at the water
@@ -76,7 +77,12 @@ export function terrainMaterial() {
           vec3 rock = mix(vec3(0.23, 0.195, 0.155), vec3(0.34, 0.29, 0.23), fbm(vec2(vGround.y * 0.9, (vGround.x + vGround.z) * 0.12), 0.9));
           diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep);
         }
-        diffuseColor.rgb *= mix(vec3(0.5, 0.47, 0.42), vec3(1.0), smoothstep(-0.52, -0.3, vGround.y)); }`)
+        diffuseColor.rgb *= mix(vec3(0.5, 0.47, 0.42), vec3(1.0), smoothstep(-0.52, -0.3, vGround.y));
+        if (uSnow > 0.0) {
+          // Thin on the dunes, deep on the hills, bare where it is too steep or wet
+          float n = 0.55 * fbm(vGround.xz * 0.2, 0.2) + 0.45 * fbm(vGround.xz * 1.7, 1.7), l = snowOn(1.0 - slope * 2.1, n) * smoothstep(-0.42, -0.14, vGround.y + 0.16 * n);
+          diffuseColor.rgb = mix(diffuseColor.rgb, snowTone(0.6 * n + 0.4 * fbm(vGround.xz * 0.06, 0.06)), l * 0.96); gRipple *= 1.0 - 0.7 * l;
+        } }`)
       .replace("#include <normal_fragment_maps>", RIPPLE);
   };
   return m;
@@ -87,6 +93,8 @@ export function coverTexture(layout: Layout, roads: Rect[]) {
   const data = new Uint8Array(W * D);
   layout.cells.forEach((c, i) => { data[i] = c === Cell.Land ? 255 : c === Cell.Park || c === Cell.Yard ? 191 : c === Cell.Water ? 128 : 0; });
   for (const r of roads) for (let z = r.z; z < r.z + r.d; z++) for (let x = r.x; x < r.x + r.w; x++) if (inside(x, z)) data[at(x, z)] = 0;
+  const { drives, lots } = groundsOf(layout);
+  for (const c of [...drives, ...lots.flatMap((l) => l.cells)]) data[c] = 0;
   const t = new THREE.DataTexture(data, W, D, THREE.RedFormat);
   t.unpackAlignment = 1;
   t.needsUpdate = true;
@@ -111,9 +119,9 @@ export function plateMaterial(map: THREE.Texture, cover: THREE.Texture, plots = 
   const m = new THREE.MeshLambertMaterial({ map });
   if (plots) { m.defines = { PLOT: 1 }; m.customProgramCacheKey = () => "plots"; }
   m.onBeforeCompile = (s) => {
-    s.uniforms.uCover = { value: cover }; s.uniforms.uNoise = { value: noiseTexture() }; s.uniforms.uDetail = uniforms.uDetail;
+    s.uniforms.uCover = { value: cover }; s.uniforms.uNoise = { value: noiseTexture() }; s.uniforms.uDetail = uniforms.uDetail; s.uniforms.uSnow = uniforms.uSnow;
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vGround;\n#ifdef PLOT\nattribute vec3 aSoil; attribute vec2 aRim; varying vec3 vSoil; varying vec2 vRim;\n#endif").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = position.xz;\n#ifdef PLOT\nvSoil = aSoil; vRim = aRim;\n#endif");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nuniform sampler2D uCover; varying vec2 vGround;\n#ifdef PLOT\nvarying vec3 vSoil; varying vec2 vRim;\n#endif\nvec2 gRipple = vec2(0.0);${NOISE}${LAND}`)
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nuniform sampler2D uCover; varying vec2 vGround;\n#ifdef PLOT\nvarying vec3 vSoil; varying vec2 vRim;\n#endif\nvec2 gRipple = vec2(0.0);${NOISE}${LAND}${SNOW}`)
       .replace("#include <color_fragment>", `{ vec2 half2 = vec2(${OX.toFixed(1)}, ${OZ.toFixed(1)});
         float cover = texture2D(uCover, vec2(vMapUv.x, 1.0 - vMapUv.y)).r, w = pixel(vGround);
         // Kerbs and markings stay sharp however near the camera is: between two texels only one pixel is mixed
@@ -141,6 +149,12 @@ export function plateMaterial(map: THREE.Texture, cover: THREE.Texture, plots = 
         } else {
           float rough = fine > 0.0 && w < 0.012 ? 0.16 * (1.0 - smoothstep(0.004, 0.012, w)) * (vn(vGround * 150.0, 150.0) - 0.5) : 0.0;
           diffuseColor.rgb *= (cover > 0.3 ? 0.8 : 0.94) + (cover > 0.3 ? 0.4 : 0.12) * grain + rough;
+        }
+        if (uSnow > 0.0) {
+          float n = 0.5 * fbm(vGround * 0.35, 0.35) + 0.5 * fbm(vGround * 2.1 + 5.0, 2.1), l = snowOn(1.0, n);
+          // Streets are cleared: grey slush at the sides, thin patches on the pavement
+          if (cover < 0.4) { float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); l *= lum > 0.3 ? 0.85 * smoothstep(0.4, 0.68, n + 0.2) : 0.3 * smoothstep(0.46, 0.7, 0.5 * n + 0.5 * fbm(vGround * vec2(5.0, 5.0), 5.0)); }
+          diffuseColor.rgb = mix(diffuseColor.rgb, snowTone(0.5 * n + 0.5 * grain) * (cover < 0.4 ? 0.9 : 1.0), l); gRipple *= 1.0 - 0.8 * l;
         }
       }`)
       .replace("#include <normal_fragment_maps>", RIPPLE);
@@ -206,7 +220,7 @@ export function waterMaterial(layout: Layout, sun: THREE.Vector3, sunColor: THRE
   texture.needsUpdate = true;
   const m = new THREE.ShaderMaterial({
     fog: true,
-    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uBanks: { value: texture }, uNoise: { value: noiseTexture() }, uDetail: uniforms.uDetail, uSun: { value: sun }, uSunColor: { value: sunColor }, uTime: uniforms.uTime, uNight: uniforms.uNight, uSky: uniforms.uSky, uWakes: wakes },
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uBanks: { value: texture }, uNoise: { value: noiseTexture() }, uDetail: uniforms.uDetail, uSun: { value: sun }, uSunColor: { value: sunColor }, uTime: uniforms.uTime, uNight: uniforms.uNight, uSnow: uniforms.uSnow, uSky: uniforms.uSky, uWakes: wakes },
     vertexShader: /* glsl */ `
       #include <fog_pars_vertex>
       varying vec3 vW;
@@ -219,7 +233,7 @@ export function waterMaterial(layout: Layout, sun: THREE.Vector3, sunColor: THRE
       #include <common>
       #include <fog_pars_fragment>
       uniform sampler2D uBanks; uniform vec3 uSky, uSun, uSunColor; uniform vec4 uWakes[4]; uniform float uTime, uNight; varying vec3 vW;
-      ${NOISE}
+      ${NOISE}${SNOW}
       // Trains of waves from several sides, bent by noise so that no pattern repeats. Only their slope is needed. Short ones fade with the distance.
       vec2 train(vec2 p, vec2 dir, float size, float speed) { return dir * size * cos(dot(p, dir) * size + uTime * speed); }
       vec2 slope(vec4 n) { return (n.ba - 0.5) * 3.0; }
@@ -279,6 +293,12 @@ export function waterMaterial(layout: Layout, sun: THREE.Vector3, sunColor: THRE
           foam += (1.0 - smoothstep(0.0, 0.07 + w, abs(wash))) * (0.35 + 0.65 * vn(p * 8.0 + uTime * 0.2, 8.0)) * (1.0 - smoothstep(0.2, 0.7, w));
         }
         col = mix(col, vec3(0.78, 0.85, 0.86) * relief * (1.0 - 0.93 * uNight), clamp(foam, 0.0, 0.85));
+        // A rim of ice with snow on it, open water in the middle
+        if (uSnow > 0.0 && shore < 1.2) {
+          float n = 0.6 * vn(p * 1.6, 1.6) + 0.4 * vn(p * 5.0 + 3.0, 5.0), rim = 0.12 + 0.62 * n - shore, sheet = smoothstep(0.0, 0.02 + w, rim) * uSnow, crack = 1.0 - smoothstep(0.0, 0.03 + w, abs(vn(p * 2.3 + 9.0, 2.3) - 0.5));
+          vec3 ice = mix(vec3(0.42, 0.56, 0.64), snowTone(n), smoothstep(0.05, 0.3, rim + 0.2 * n)) * (1.0 - 0.3 * crack);
+          col = mix(col, ice * mix(vec3(0.95), vec3(0.09, 0.12, 0.2), uNight), sheet * 0.92);
+        }
         // Windows and lamps of the embankment draw broken streaks over the water
         if (uNight > 0.01) {
           float a = p.x * 3.1 + nrm.x * 1.6, dash = smoothstep(0.35, 0.8, vn(vec2(p.x * 3.0, p.y * 5.0 + uTime * 0.6), 5.0));

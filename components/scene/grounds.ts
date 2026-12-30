@@ -90,13 +90,19 @@ function lotParts(seed: number) {
     planter(pen, -1.36, 0.9, 0.16, 0.12); planter(pen, 1.36, 0.9, 0.16, 0.12); tree(-1.4, -0.94, 0.3); tree(1.4, -0.94, 0.3); tree(0, -0.97, 0.3);
   });
 }
-/** Everything that stands still. A lot that the player has built on disappears. */
+const composedOnce = new WeakMap<Layout, (Decor[] | undefined)[]>();
+/** Everything that stands still. What the player has built on disappears. */
 export function decorOf(layout: Layout, winter: boolean, taken: (cell: number) => boolean): Decor[] {
+  let both = composedOnce.get(layout);
+  if (!both) composedOnce.set(layout, (both = []));
+  return (both[Number(winter)] ??= allDecor(layout, winter)).filter((d) => !d.cells.some(taken));
+}
+function allDecor(layout: Layout, winter: boolean): Decor[] {
   const g = groundsOf(layout), out: Decor[] = [];
   const put = (id: string, r: Rect, rot: number, parts: Part[]) => {
     const list: number[] = [];
     for (let z = Math.floor(r.z); z < r.z + r.d; z++) for (let x = Math.floor(r.x); x < r.x + r.w; x++) list.push(at(x, z));
-    if (!list.some(taken)) out.push({ id, kind: "park", ...r, rot, district: layout.districtOf[list[0]], height: 0.3, variant: 0, seed: list[0], level: 1, progress: 1, disabled: false, parts, cells: list });
+    out.push({ id, kind: "park", ...r, rot, district: layout.districtOf[list[0]], height: 0.3, variant: 0, seed: list[0], level: 1, progress: 1, disabled: false, parts, cells: list });
   };
   for (const l of g.lots) { const w = l.dx ? 2 : 3, d = l.dx ? 3 : 2, rot = Math.round(Math.atan2(l.dx, l.dz) / (Math.PI / 2) + 4) % 4; put(l.id, { x: Math.round(l.x + W / 2 - w / 2), z: Math.round(l.z + D / 2 - d / 2), w, d }, rot, lotParts(l.cells[0])); }
   g.playgrounds.forEach((p, i) => put("play" + i, { x: p.x, z: p.z, w: 3, d: 3 }, 0, composed(at(p.x, p.z), (pen) => parkParts(pen, p.variant))));

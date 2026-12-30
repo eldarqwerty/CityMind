@@ -7,12 +7,14 @@ import { CATALOG } from "@/sim/catalog";
 import { cellKey, plotsOf } from "@/sim/land";
 import { D, W, type Layout, type Rect } from "@/sim/layout";
 import { ladder, Pace, type Tier } from "@/lib/pace";
-import { useUI, type Ghost } from "@/lib/ui";
+import { isWinter, useUI, type Ghost } from "@/lib/ui";
 import { CityMeshes } from "./CityMeshes";
+import { decorOf, groundsOf } from "./grounds";
 import { Outskirts } from "./Outskirts";
 import { DistrictOverlay, Hologram, Outline, PlotFrame, Picker, Reach, RouteLines, topOf } from "./Overlays";
 import type { SceneBuilding } from "./parts";
 import { Rig, type SceneMode } from "./Rig";
+import { Snowfall } from "./Snowfall";
 import { Street } from "./street/Street";
 import { Atmosphere, Bridges, Ground, River, Surroundings } from "./World";
 
@@ -40,13 +42,15 @@ export interface CityViewProps {
 function Buildings({ layout, buildings, roads }: Pick<CityViewProps, "layout" | "buildings" | "roads">) {
   const meshes = useMemo(() => new CityMeshes(layout), [layout]);
   const { gl, camera } = useThree();
-  const tier = useUI((s) => s.tier);
+  const tier = useUI((s) => s.tier), winter = useUI((s) => isWinter(s.season));
   useEffect(() => () => meshes.dispose(), [meshes]);
   useEffect(() => {
     const cleared = new Set<number>();
     for (const r of [...buildings, ...roads]) for (let z = r.z; z < r.z + r.d; z++) for (let x = r.x; x < r.x + r.w; x++) cleared.add(cellKey(x, z));
-    if (meshes.update(buildings, (x, z) => cleared.has(cellKey(x, z)))) gl.shadowMap.needsUpdate = true;
-  }, [meshes, buildings, roads, gl]);
+    const decor = decorOf(layout, winter, (c) => cleared.has(cellKey(c % W, Math.floor(c / W))));
+    for (const c of [...decor.flatMap((d) => d.cells), ...groundsOf(layout).drives]) cleared.add(cellKey(c % W, Math.floor(c / W)));
+    if (meshes.update([...buildings, ...decor], (x, z) => cleared.has(cellKey(x, z)))) gl.shadowMap.needsUpdate = true;
+  }, [meshes, buildings, roads, gl, layout, winter]);
   const last = useRef(0);
   useFrame(({ clock }) => {
     if (clock.elapsedTime - last.current < 0.2) return;
@@ -141,6 +145,7 @@ export default function CityCanvas({ mode, onReady, onLost, ...p }: CityViewProp
           <Picker layout={p.layout} buildings={p.buildings} onCell={p.onCell} />
         </>
       ) : null}
+      <Snowfall />
       <Labels layout={p.layout} names={p.districtNames} values={p.districtValues} mode={mode} />
       <Rig mode={mode} layout={p.layout} />
       <Performance />

@@ -19,6 +19,11 @@ interface School { x: number; side: number; id: number }
 export interface Habitat { flocks: Flock[]; anglers: Stand[]; quay: Stand[]; crows: Crow[]; circles: Circle[]; schools: School[] }
 
 export const FLOCK = 12, SCHOOL = 11, ESCORT = 4;
+/** Species of the river and how many swim together: the large ones hunt alone or in pairs. */
+export const FISH = [["fish_carp", 9], ["fish_asp", 11], ["fish_perch", 11], ["fish_trout", 9], ["fish_koi", 8], ["fish_pike", 3], ["fish_sturgeon", 4]] as const;
+/** Long bodies bend less at every point. */
+export const BENDS = [0.9, 0.9, 1, 0.8, 0.85, 0.36, 0.27];
+export const fishOf = (school: number) => [0, 2, 4, 6, 1, 3, 5][school % 7];
 /** z of both banks. */
 export const banks = (layout: Layout, x: number) => { const { top, bottom } = layout.river(x + OX); return [top - OZ, bottom - OZ]; };
 /** A place on the embankment that looks at the water. side: 0 north, 1 south. */
@@ -117,6 +122,32 @@ export function swimmerAt(layout: Layout, s: School, i: number, time: number) {
   return { x, z: s.side ? bottom - off : top + off, deep: hash01(id, 142) };
 }
 
+export interface Swimmer extends Point { dx: number; dz: number; pitch: number }
+/** A long loop along the river: there on one side, back on the other. s: way along it. */
+export function loopAt(layout: Layout, s: number, middle: number, half: number, share: number) {
+  const turn = 1.1, all = 4 * half + 2 * Math.PI * turn, v = ((s % all) + all) % all, mid = (x: number) => { const [a, b] = banks(layout, x); return [(a + b) / 2, (b - a) * share]; };
+  let x: number, side: number;
+  if (v < 2 * half) { x = middle - half + v; side = 1; }
+  else if (v < 2 * half + Math.PI * turn) { const a = (v - 2 * half) / turn; x = middle + half + Math.sin(a) * turn; side = Math.cos(a); }
+  else if (v < 4 * half + Math.PI * turn) { x = middle + half - (v - 2 * half - Math.PI * turn); side = -1; }
+  else { const a = (v - 4 * half - Math.PI * turn) / turn; x = middle - half - Math.sin(a) * turn; side = -Math.cos(a); }
+  const [m, r] = mid(x);
+  return { x, z: m + side * r };
+}
+export const POD = 5, LEAP = 3.4;
+const nearBridge = (layout: Layout, x: number) => layout.bridges.reduce((m, b) => Math.min(m, Math.abs(x + OX - b.x - b.w / 2)), Infinity);
+/** Dolphins go up and down through the surface one after another. Now and then one of them leaps. phase: 0 to 0.5 above the water. */
+export function dolphinAt(layout: Layout, i: number, time: number): Swimmer & { phase: number; round: number } {
+  const clock = time / LEAP + i * 0.29 + 0.1 * hash01(i, 160), round = Math.floor(clock), phase = clock - round, at = (t: number) => { const p = loopAt(layout, t * 0.62 - i * 0.42, 6, 24, 0.17); return { x: p.x, z: p.z + 0.22 * ((i % 3) - 1) + 0.06 * Math.sin(t * 0.4 + i) }; };
+  const p = at(time), q = at(time + 0.12), n = Math.hypot(q.x - p.x, q.z - p.z) || 1, low = nearBridge(layout, p.x) < 1.9, high = low ? 0.02 : hash01(i, round, 161) < 0.22 ? 0.42 : 0.13, up = phase < 0.5 ? high : 0.12, wave = Math.PI * 2 * phase;
+  return { ...p, dx: (q.x - p.x) / n, dz: (q.z - p.z) / n, y: WATER - 0.03 + up * Math.sin(wave), pitch: Math.max(-1.1, Math.min(1.1, Math.atan2((up * Math.cos(wave) * Math.PI * 2) / LEAP, 0.62) * 1.5)), phase, round };
+}
+/** The shark is a friendly giant: its fin cuts the water, sometimes it looks out to say hello. */
+export function sharkAt(layout: Layout, time: number): Swimmer {
+  const at = (t: number) => loopAt(layout, t * 0.3 + 20, -4, 19, 0.21), p = at(time), q = at(time + 0.3), n = Math.hypot(q.x - p.x, q.z - p.z) || 1, u = (time % 31) / 31, hello = u < 0.16 && nearBridge(layout, p.x) > 2 ? Math.sin((u / 0.16) * Math.PI) ** 2 : 0;
+  return { ...p, dx: (q.x - p.x) / n, dz: (q.z - p.z) / n, y: WATER - 0.045 + 0.012 * Math.sin(time * 0.6) + 0.07 * hello, pitch: 0.5 * hello + 0.04 * Math.sin(time * 0.6) };
+}
+
 /** An angler pulls a fish out from time to time: 0 at the water, 1 in the bucket. */
 export function catchAt(i: number, time: number) {
   const every = 31 + i * 7, t = (time + i * 13) % every;
@@ -160,7 +191,7 @@ export class Leaps {
     const x = focus.x + (r.next() * 2 - 1) * wide, [a, b] = banks(this.layout, x), z = mix(a, b, 0.08 + 0.84 * r.next());
     if (Math.abs(z - focus.z) > focus.radius + 3) return;
     for (let i = 0; i < BOATS; i++) { const boat = boatAt(this.layout, i, time); if (Math.hypot(boat.x - x, boat.z - z) < 1.7) return; }
-    this.start(x, z, r.next() * TAU, r.next() < 0.5 ? 0 : 1, 0.8 + 0.45 * r.next());
+    this.start(x, z, r.next() * TAU, Math.floor(r.next() * FISH.length), 0.8 + 0.45 * r.next());
   }
 }
 /** Height and slope of a fish in the air. */

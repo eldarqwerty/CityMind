@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Hammer, LandPlot, Layers, Minus, Moon, Orbit, Plus, RotateCcw, RotateCw, Sun, SunMoon, Sunset, X } from "lucide-react";
+import { Hammer, LandPlot, Layers, Minus, Moon, Orbit, Plus, RotateCcw, RotateCw, Snowflake, Sun, SunMoon, Sunset, X } from "lucide-react";
 import { CATALOG, KINDS, type Category } from "@/sim/catalog";
 import { getLayout } from "@/sim/layout";
 import { LAYER_IDS, LAYERS, layerColor, layerRange, layerValue } from "@/sim/layers";
 import { objects } from "@/sim/placement";
 import { useGame } from "@/lib/game";
 import { useT } from "@/lib/i18n";
-import { useUI, type Light } from "@/lib/ui";
+import { isWinter, useUI, type Light } from "@/lib/ui";
 import { layerText } from "@/lib/view";
 import { cn, IconButton, Segmented } from "../ui";
 import { Menu, MenuItem } from "../ui/Menu";
@@ -41,7 +41,7 @@ function Tray({ onClose }: { onClose: () => void }) {
 
 export function Dock({ covered }: { covered: boolean }) {
   const { t } = useT();
-  const { tool, layer, light, view, webgl, set, fly } = useUI();
+  const { tool, layer, light, season, view, webgl, set, fly } = useUI();
   const [tray, setTray] = useState(false), visiting = useGame((s) => s.visiting);
   const Light = LIGHT[light];
   return (
@@ -64,7 +64,9 @@ export function Dock({ covered }: { covered: boolean }) {
           </>}
         </Menu>
         <Menu up label={t("light.label")} trigger={<Light size={17} />}>
-          {(close) => (Object.keys(LIGHT) as Light[]).map((l) => { const Icon = LIGHT[l]; return <MenuItem key={l} pressed={light === l} onClick={() => { set({ light: l }); close(); }}><Icon size={15} aria-hidden="true" />{t("light." + l)}</MenuItem>; })}
+          {(close) => <>{(Object.keys(LIGHT) as Light[]).map((l) => { const Icon = LIGHT[l]; return <MenuItem key={l} pressed={light === l} onClick={() => { set({ light: l }); close(); }}><Icon size={15} aria-hidden="true" />{t("light." + l)}</MenuItem>; })}
+            <div className="my-1 border-t" />
+            <MenuItem pressed={isWinter(season)} onClick={() => { set({ season: isWinter(season) ? "summer" : "winter" }); close(); }}><Snowflake size={15} aria-hidden="true" />{t("season.snow")}</MenuItem></>}
         </Menu>
       </div>
     </div>

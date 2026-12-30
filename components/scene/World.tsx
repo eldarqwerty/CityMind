@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { D, W, type Layout, type Rect } from "@/sim/layout";
-import { useUI, type Light } from "@/lib/ui";
+import { isWinter, useUI, type Light } from "@/lib/ui";
 import { paintGround } from "./ground";
 import { facadeMaterial, sharedGeometries, uniforms } from "./materials";
 import { coverTexture, plateMaterial, terrain, terrainMaterial, waterMaterial, woodSpots } from "./nature/land";
@@ -153,7 +153,7 @@ function autoMood(seconds: number): [Mood, Mood, number] {
 }
 
 export function Atmosphere({ far }: { far: number }) {
-  const light = useUI((s) => s.light), tier = useUI((s) => s.tier);
+  const light = useUI((s) => s.light), tier = useUI((s) => s.tier), winter = useUI((s) => isWinter(s.season)), fell = useRef(false);
   const { scene, gl } = useThree();
   const dir = useRef<THREE.DirectionalLight>(null), hemi = useRef<THREE.HemisphereLight>(null);
   const now = useRef({ sun: new THREE.Vector3(...MOODS.sunset.sun), color: new THREE.Color(MOODS.sunset.color), power: 3, sky: new THREE.Color(MOODS.sunset.sky), ground: new THREE.Color(MOODS.sunset.ground), ambient: 1, top: new THREE.Color(MOODS.sunset.top), horizon: new THREE.Color(MOODS.sunset.horizon), night: 0.55, shadow: 0 });
@@ -182,11 +182,15 @@ export function Atmosphere({ far }: { far: number }) {
   useFrame(({ clock }, dt) => {
     const s = now.current;
     const [a, b, t] = light === "auto" ? autoMood(clock.elapsedTime) : [MOODS[light], MOODS[light], 0];
-    const k = 1 - Math.exp(-dt * 3);
+    const k = 1 - Math.exp(-dt * 3), snow = Number(winter);
+    // The first picture already has the right season, later the snow comes and goes slowly
+    uniforms.uSnow.value = fell.current ? uniforms.uSnow.value + Math.sign(snow - uniforms.uSnow.value) * Math.min(Math.abs(snow - uniforms.uSnow.value), dt * 0.4) : snow; fell.current = true;
     const tint = (c: THREE.Color, x: number, y: number) => c.lerp(tmp.setHex(x).lerp(tmp2.setHex(y), t), k);
     s.sun.lerp(v1.set(...a.sun).lerp(v2.set(...b.sun), t), k);
     tint(s.color, a.color, b.color); tint(s.sky, a.sky, b.sky); tint(s.ground, a.ground, b.ground); tint(s.top, a.top, b.top); tint(s.horizon, a.horizon, b.horizon);
-    s.power = mix(s.power, mix(a.power, b.power, t), k); s.ambient = mix(s.ambient, mix(a.ambient, b.ambient, t), k); s.night = mix(s.night, mix(a.night, b.night, t), k);
+    // Low clouds of a snowy day: a paler sky and less sun
+    if (uniforms.uSnow.value > 0) { const pale = uniforms.uSnow.value * k * 0.45; s.top.lerp(tmp.copy(s.horizon).lerp(tmp2.setHex(0xaab6c4).multiplyScalar(1 - 0.93 * s.night), 0.5), pale); s.color.lerp(tmp.setHex(0xe6ecf5), pale * 0.3); }
+    s.power = mix(s.power, mix(a.power, b.power, t) * (1 - 0.2 * uniforms.uSnow.value), k); s.ambient = mix(s.ambient, mix(a.ambient, b.ambient, t), k); s.night = mix(s.night, mix(a.night, b.night, t), k);
     sun.copy(s.sun); sunColor.copy(s.color).multiplyScalar(Math.min(1, s.power / 2));
     uniforms.uNight.value = s.night; uniforms.uTime.value += dt; uniforms.uSky.value.copy(s.horizon).lerp(s.top, 0.35);
     sky.uniforms.top.value.copy(s.top); sky.uniforms.horizon.value.copy(s.horizon);

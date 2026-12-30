@@ -5,7 +5,10 @@ import { useFrame } from "@react-three/fiber";
 import { isResource } from "@/sim/catalog";
 import { at, Cell, D, inside, W, type Layout } from "@/sim/layout";
 import { hash01 } from "@/sim/rng";
-import { useUI } from "@/lib/ui";
+import { isWinter, useUI } from "@/lib/ui";
+import { bays } from "../details";
+import { Fun, type FunView, type Person } from "../fun/Fun";
+import { decorOf, groundsOf, lotBays } from "../grounds";
 import { uniforms } from "../materials";
 import { Animals } from "./animals";
 import { Batch } from "./batch";
@@ -15,6 +18,8 @@ import type { SceneBuilding } from "../parts";
 import { beaconMaterial, groundMaterial, leafMaterial, personMaterial, poleMaterial, streetModels, streetTime, vehicleMaterial, type StreetModels } from "./models";
 import { buildNetwork, CYCLE, routeLinks, TrafficModel, type Network } from "./network";
 import { METRE, openPlaces, placesOf, playerPlaces, spotOf, type Place } from "./places";
+import { playersOf, pupilsOf, type Yard } from "./pupils";
+import { aboard } from "./aboard";
 import { BASE, guests, Shops, vacuums } from "./shops";
 import { WalkerModel, type Focus } from "./walkers";
 import { habitat } from "./wildlife";
@@ -31,6 +36,7 @@ const CARS: Vehicle[] = [
   { model: "car_sport", length: 4.4, share: 0.045, paint: LOUD }, { model: "car_super", length: 4.45, share: 0.03, paint: LOUD }, { model: "truck_box", length: 7.2, share: 0.045, paint: PAINT, big: true },
   { model: "car_police", length: 4.54, share: 0.035, paint: own(0xf4f6f8), crew: true }, { model: "car_ambulance", length: 5.2, share: 0.02, paint: own(0xf7f8f9), crew: true }, { model: "truck_fire", length: 8.3, share: 0.015, paint: own(0xc4201a), crew: true, big: true },
 ];
+const WHITE = new THREE.Color(0xf4f5f7), CAPTAIN = 13;
 const PICKUP = 5, TRUCK = 8, POLICE = 9, AMBULANCE = 10, FIRE = 11, BUS_LENGTH = 11.66;
 /** half of the distance between the lamps in metres */
 const LAMPS = 0.62;
@@ -132,6 +138,7 @@ export function Street(props: Props) {
 }
 
 function Life({ layout, congestion, crowd, built, models }: Props & { models: StreetModels }) {
+  const winter = useUI((s) => isWinter(s.season));
   const calm = useRef(false);
   useEffect(() => {
     const q = matchMedia("(prefers-reduced-motion: reduce)"), read = () => { calm.current = q.matches; };
@@ -156,10 +163,11 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
   const parked = useMemo(() => {
     const taken = new Set<number>();
     for (const r of built) for (let z = r.z; z < r.z + r.d; z++) for (let x = r.x; x < r.x + r.w; x++) if (inside(x, z)) taken.add(at(x, z));
-    world.people.setBlocked((x, z) => taken.has(at(x, z)));
+    const decor = decorOf(layout, false, (c) => taken.has(c)), sites = new Set(decor.flatMap((d) => d.cells)), { drives, fair, square } = groundsOf(layout);
+    world.people.setBlocked((x, z) => taken.has(at(x, z)) || sites.has(at(x, z)));
     const spare = openPlaces(world.places, (c) => taken.has(c)), places = [...spare, ...(models.lot_shops ? playerPlaces(world.net, built, spare) : [])], key = places.map((p) => p.id).join();
     if (world.open !== key) { world.open = key; world.lamps = world.posts.filter((l) => !places.some((p) => p.gates?.some((g) => Math.hypot(g.x - l.x, g.z - l.z) < 0.42))); world.traffic.setPlaces(places); world.people.setPlaces(places); }
-    const lots = new Set(places.flatMap((p) => p.cells));
+    const lots = new Set([...places.flatMap((p) => p.cells), ...sites, ...drives]);
     const shares = CARS.map((c) => c.share);
     const out: { x: number; z: number; dx: number; dz: number; kind: number; paint: number; order: number }[] = [];
     for (const p of places) if (p.kind === "wash") for (const v of vacuums(p)) { const [x, z] = spotOf(p, v, -6.4); out.push({ x, z, dx: -p.dx, dz: -p.dz, kind: pick(hash01(p.seed, v + 9, 64) * 0.7, shares), paint: Math.floor(hash01(p.seed, v + 9, 65) * PAINT.length), order: 0 }); }
@@ -169,22 +177,30 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
       for (let i = 0; i < 3; i++) if (hash01(x, z, i, 31) < 0.62)
         out.push({ x: x + (i + 0.52) / 3 - W / 2, z: z + 0.36 - D / 2, dx: 0, dz: hash01(x, z, i, 32) < 0.7 ? -1 : 1, kind: pick(hash01(x, z, i, 33) * 0.88, shares), paint: Math.floor(hash01(x, z, i, 34) * PAINT.length), order: hash01(x, z, i, 35) });
     }
-    // Crews wait beside their stations, customers park in front of a mall. Places are in the frame of the building, like its parts.
-    const crews: Partial<Record<string, [number, number, number, number][]>> = { police: [[POLICE, -0.45, 0.8, 0], [POLICE, 0.1, 0.8, 0]], fire: [[FIRE, -0.4, 0.88, Math.PI / 2]], hospital: [[AMBULANCE, 0.05, 1.45, Math.PI / 2]] };
+    // Public parking
+    for (const d of decor) if (d.id.startsWith("lot")) lotBays().forEach(([px, pz, turn], i) => {
+      if (hash01(d.seed, i, 51) > 0.72) return;
+      const a = (d.rot * Math.PI) / 2, cos = Math.cos(a), sin = Math.sin(a);
+      out.push({ x: d.x + d.w / 2 - W / 2 + px * cos + pz * sin, z: d.z + d.d / 2 - D / 2 - px * sin + pz * cos, dx: Math.sin(a + turn), dz: Math.cos(a + turn), kind: pick(hash01(d.seed, i, 52) * 0.88, shares), paint: Math.floor(hash01(d.seed, i, 53) * PAINT.length), order: 0.6 * hash01(d.seed, i, 54) });
+    });
+    // Crews wait beside their stations, others stand on the marked places of a building. Places are in the frame of the building, like its parts.
+    const crews: Partial<Record<string, [number, number, number, number][]>> = { police: [[POLICE, -0.45, 0.8, 0], [POLICE, 0.1, 0.8, 0]], warehouse: [[TRUCK, -0.62, 1.02, 0], [TRUCK, 0.48, 1.02, 0]], factory: [[TRUCK, 0.42, 1.24, 0]], fire: [[FIRE, -0.4, 0.88, Math.PI / 2]], hospital: [[AMBULANCE, 0.05, 1.45, Math.PI / 2]] }, yards: Yard[] = [];
     for (const b of built) {
       if (!b.kind || (b.progress ?? 1) < 1) continue;
+      if (b.kind === "school" && !b.disabled) yards.push({ ...b, rot: b.rot ?? 0, seed: b.seed ?? 0 });
       // A car on the driveway of a house, see houses.ts
       if (b.kind === "house" && b.variant === 1 && hash01(b.seed ?? 0, 39) < 0.75) {
         const a = ((b.rot ?? 0) * Math.PI) / 2, side = hash01(b.seed!, 3) < 0.5 ? 1 : -1, px = 0.58 * side, pz = 0.62;
         out.push({ x: b.x + b.w / 2 - W / 2 + px * Math.cos(a) + pz * Math.sin(a), z: b.z + b.d / 2 - D / 2 - px * Math.sin(a) + pz * Math.cos(a), dx: Math.sin(a), dz: Math.cos(a), kind: pick(hash01(b.seed!, 40) * 0.88, shares), paint: Math.floor(hash01(b.seed!, 41) * PAINT.length), order: 0 });
       }
-      const seed = b.seed ?? 0, mall = b.kind === "mall" ? Array.from({ length: 7 }, (_, i) => [pick(hash01(seed, i, 36) * 0.8, shares), -1.6 + i * 0.5, 1.66, 0] as const).filter((_, i) => hash01(seed, i) > 0.25) : [];
-      for (const [kind, px, pz, turn] of [...((!b.disabled && crews[b.kind]) || []), ...mall]) {
+      const seed = b.seed ?? 0, own = b.disabled ? [] : bays(b.kind, b.variant ?? 0).map(([x, z, turn], i) => [pick(hash01(seed, i, 36) * 0.88, shares), x, z, turn] as const).filter((_, i) => hash01(seed, i, 42) < 0.74);
+      for (const [kind, px, pz, turn] of [...((!b.disabled && crews[b.kind]) || []), ...own]) {
         const a = ((b.rot ?? 0) * Math.PI) / 2, cos = Math.cos(a), sin = Math.sin(a);
-        out.push({ x: b.x + b.w / 2 - W / 2 + px * cos + pz * sin, z: b.z + b.d / 2 - D / 2 - px * sin + pz * cos, dx: Math.sin(a + turn), dz: Math.cos(a + turn), kind, paint: Math.floor(hash01(seed, Math.round(px * 10), 37) * PAINT.length), order: 0 });
+        out.push({ x: b.x + b.w / 2 - W / 2 + px * cos + pz * sin, z: b.z + b.d / 2 - D / 2 - px * sin + pz * cos, dx: Math.sin(a + turn), dz: Math.cos(a + turn), kind, paint: Math.floor(hash01(seed, Math.round(px * 100), 37) * PAINT.length), order: 0 });
       }
     }
-    return { cars: out, key, places, hauls: hauls(built), home: habitat(layout, (c) => taken.has(c) || lots.has(c), world.lamps) };
+    const open = (id: string) => decor.some((d) => d.id === id), parks: Yard[] = [...decor.filter((d) => d.id.startsWith("play")), ...built.filter((b) => b.kind === "park" && (b.progress ?? 1) >= 1).map((b) => ({ ...b, rot: b.rot ?? 0, seed: b.seed ?? 0 }))];
+    return { yards, parks, fair: open("fair") ? fair : null, square: open("square") ? square : null, cars: out, key, places, hauls: hauls(built), home: habitat(layout, (c) => taken.has(c) || lots.has(c), world.lamps) };
   }, [built, layout, world, models]);
   // Every month gives a new list, the pictures change only with the names in it
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -197,22 +213,25 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
     const square = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), rock = rockGeometry();
     const cars = CARS.map((k) => new Batch(k.model, models[k.model], vehicle, 150)), bus = new Batch("bus", models.bus, vehicle, 60);
     const far = new Batch("car_far", models.car_far, vehicle, 1400), bigFar = new Batch("truck_far", models.truck_far, vehicle, 200), busFar = new Batch("bus_far", models.bus_far, vehicle, 60);
+    const crewOf = Array.from({ length: BOATS }, (_, i) => aboard(i, i === 1));
     const boats = ["boat_motor", "boat_ferry"].map((k) => new Batch(k, models[k], vehicle, 4));
-    const people = PEOPLE.map(([k]) => new Batch("person_" + k, models["person_" + k], person, 160, true)), peopleFar = new Batch("person_far", models.person_far, person, TIER.high.people, true);
+    const people = PEOPLE.map(([k]) => new Batch("person_" + k, models["person_" + k], person, 160, true)), peopleFar = new Batch("person_far", models.person_far, person, TIER.high.people + 360, true);
     const trees = TREES.map((k, i) => new Batch(k, models[k] ?? rock, leaf, i >= Tree.Shrub ? 3000 : 900));
     const signals = new Batch("signal", models.signal, pole, world.signals.length), lamps = new Batch("lamp", models.lamp, pole, world.lamps.length);
     const ground = new Batch("ground", square, flat, 3600);
     const all = [ground, ...cars, bus, far, bigFar, busFar, ...boats, ...people, peopleFar, signals, lamps, ...trees], group = new THREE.Group();
-    const beacons = new Beacons(), shops = new Shops(models), animals = models.person_angler_sit ? new Animals(models, layout) : null;
+    const beacons = new Beacons(), shops = new Shops(models), animals = models.person_angler_sit ? new Animals(models, layout) : null, fun = new Fun(models);
     const anglers = animals ? ["person_angler", "person_angler_sit"].map((k) => new Batch(k, models[k], person, 5, true)) : [];
     all.push(...anglers);
-    group.add(...all.map((b) => b.mesh), beacons.points, shops.group);
+    group.add(...all.map((b) => b.mesh), beacons.points, shops.group, fun.group);
     if (animals) group.add(animals.group);
     ground.mesh.renderOrder = 1;
-    return { cars, bus, far, bigFar, busFar, boats, people, peopleFar, signals, lamps, trees, ground, beacons, shops, animals, anglers, all, group, dispose() { beacons.dispose(); shops.dispose(); animals?.dispose(); for (const b of all) b.dispose(); for (const m of [vehicle, person, pole, flat, leaf]) m.dispose(); square.dispose(); rock.dispose(); } };
+    return { crewOf, cars, bus, far, bigFar, busFar, boats, people, peopleFar, signals, lamps, trees, ground, beacons, shops, fun, animals, anglers, all, group, dispose() { fun.dispose(); beacons.dispose(); shops.dispose(); animals?.dispose(); for (const b of all) b.dispose(); for (const m of [vehicle, person, pole, flat, leaf]) m.dispose(); square.dispose(); rock.dispose(); } };
   }, [models, world, layout]);
   useEffect(() => () => draw.dispose(), [draw]);
   useEffect(() => draw.shops.open(open), [draw, open]);
+  const { fair, square } = parked;
+  useEffect(() => draw.fun.open(fair, square, winter), [draw, fair, square, winter]);
 
   const scratch = useMemo(() => ({ frustum: new THREE.Frustum(), matrix: new THREE.Matrix4(), sphere: new THREE.Sphere(), look: new THREE.Vector3(), focus: { x: 0, z: 0, radius: 20 } as Focus, washing: new Set<Place>(), pumps: [] as { x: number; z: number; dx: number; dz: number; id: number }[] }), []);
   useFrame(({ camera, gl }, raw) => {
@@ -238,11 +257,11 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
       return 0;
     };
     const { ground } = draw;
-    const vehicle = (x: number, z: number, dx: number, dz: number, kind: number, paint: THREE.Color, brake: number, lights: boolean, duty = false, floor = 0) => {
+    const vehicle = (x: number, z: number, dx: number, dz: number, kind: number, paint: THREE.Color, brake: number, lights: boolean, duty = false, floor = 0, snow = 0) => {
       const v = kind < 0 ? null : CARS[kind], size = !v || v.big ? 1.4 : 0.8;
       if (!seen(x, z, lights ? size + 0.9 : size)) return;
       const d = away(x, z), y = floor || lift(x, z), near = v ? draw.cars[kind] : draw.bus, rough = !v ? draw.busFar : v.big ? draw.bigFar : draw.far, length = (v?.length ?? BUS_LENGTH) * METRE;
-      (d < q.near && !near.full ? near : rough).add(x, y, z, dx, dz, METRE, paint, lights ? brake : 0, duty ? 1 : 0);
+      (d < q.near && !near.full ? near : rough).add(x, y, z, dx, dz, METRE, paint, lights ? brake : 0, duty ? 1 : 0, snow);
       if (lights && night > 0.05) draw.beacons.add(x, y, z, dx, dz, length / 2, brake);
       if (duty && night > 0.05) draw.beacons.flash(x, y + (v!.big ? 0.27 : 0.16), z, (streetTime.value * 1.4) % 1 < 0.5 ? 1.5 : 0.25);
       // The square reaches from the rear of the car to the end of the beams
@@ -262,7 +281,7 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
         if (place.kind === "fuel" && rest > 0.4) { const side = y < -1 ? -2.75 : 0.25, [fx, fz] = spotOf(place, x + 0.7, side), s = side < -1 ? -1 : 1; pumps.push({ x: fx, z: fz, dx: place.dx * s, dz: place.dz * s, id: i }); }
       }
     }
-    for (const c of parked.cars) if (c.order < q.parked && away(c.x, c.z) < 80) { const { paint } = CARS[c.kind]; vehicle(c.x, c.z, c.dx, c.dz, c.kind, paint[c.paint % paint.length], 0, false); }
+    for (const c of parked.cars) if (c.order < q.parked && away(c.x, c.z) < 80) { const { paint } = CARS[c.kind]; vehicle(c.x, c.z, c.dx, c.dz, c.kind, paint[c.paint % paint.length], 0, false, false, 0, 0.35 + 0.65 * c.order); }
 
     for (const h of parked.hauls) {
       // There, a pause in the city, back, a pause at the site
@@ -272,10 +291,36 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
       vehicle(h.x + h.dx * s - dz * 0.2, h.z + h.dz * s + dx * 0.2, dx, dz, h.kind, CARS[h.kind].paint[Math.floor(h.shift * 9) % CARS[h.kind].paint.length], 0, true);
     }
 
+    // Visitors of the fun fair and of the square, pupils, guests on boats. id decides how they look.
+    const looks = (id: number, child: boolean) => {
+      const kind = child ? 9 + Math.floor(hash01(id, 46) * 3) : Math.floor(hash01(id, 46) * 9), [, height, , wear] = PEOPLE[kind], shirts = wear ?? SHIRTS;
+      return { kind, tall: height / 1.76, shirt: shirts[Math.floor(hash01(id, 44) * shirts.length)], pants: PANTS[Math.floor(hash01(id, 45) * PANTS.length)], skin: hash01(id, 41) };
+    };
+    const crowdReach = q.faces * 2.4, walk = (p: Person) => {
+      const d = away(p.x, p.z);
+      if (d > crowdReach * 1.6 + 6 || !seen(p.x, p.z, 0.2)) return;
+      const l = looks(p.id, p.child ?? false), near = d < q.faces && !draw.people[l.kind].full;
+      (near ? draw.people[l.kind] : draw.peopleFar).add(p.x, p.y, p.z, p.dx, p.dz, METRE * (near ? 1 : l.tall), l.shirt, p.phase, p.moving, l.skin, near ? l.tall : 1, l.pants);
+      if (d < 26) ground.add(p.x, p.y + 0.004, p.z, 0, 1, 0.11, null, 0.36 * (1 - 0.5 * night));
+    };
+    const view: FunView = {
+      away, seen, night, range: crowdReach, walk,
+      ride: (seat, id, child) => {
+        const l = looks(id, child), e = seat.elements, near = away(e[12], e[14]) < q.faces && !draw.people[l.kind].full;
+        (near ? draw.people[l.kind] : draw.peopleFar).place(seat, l.shirt, Math.PI / 2, 2, l.skin, near ? l.tall : 1, l.pants);
+      },
+      light: (x, z, size, power) => ground.add(x, 0.034, z, 0, 1, size, null, 0, power),
+    };
     for (let i = 0; i < BOATS; i++) {
       const b = boatAt(layout, i, traffic.time), long = (b.ferry ? 11.5 : 4.25) * METRE;
       wakes.value[i].set(b.x + b.dir * long * b.grow, b.grow, b.dir, calm.current ? 0 : 2 * long);
       if (seen(b.x, b.z, 1.4)) draw.boats[Number(b.ferry)].add(b.x, -0.55 + 0.008 * Math.sin(traffic.time * 1.3 + i), b.z, Math.sin(b.turn), Math.cos(b.turn), METRE * b.grow, HULLS[i]);
+      if (b.grow < 1 || away(b.x, b.z) > crowdReach * 1.7 + 4 || !seen(b.x, b.z, 1.4)) continue;
+      const fx = Math.sin(b.turn), fz = Math.cos(b.turn), height = -0.55 + 0.008 * Math.sin(traffic.time * 1.3 + i);
+      for (const p of draw.crewOf[i]) {
+        const l = looks(p.id, !p.captain && p.sits && hash01(p.id, 602) < 0.25), kind = p.captain ? CAPTAIN : l.kind, x = b.x + (p.x * fz - p.y * fx) * METRE, z = b.z + (-p.x * fx - p.y * fz) * METRE, near = away(x, z) < q.faces && !draw.people[kind].full, turn = b.turn + p.look + (p.sits ? 0 : 0.35 * Math.sin(traffic.time * 0.25 + p.id));
+        (near ? draw.people[kind] : draw.peopleFar).add(x, height + (p.floor - (p.sits ? 0.36 : 0)) * METRE, z, Math.sin(turn), Math.cos(turn), METRE * (near ? 1 : l.tall), p.captain ? WHITE : l.shirt, p.sits ? Math.PI / 2 : 0, p.sits ? 2 : 0, l.skin, near ? l.tall : 1, l.pants);
+      }
     }
 
     // Detailed trees, bushes and stones around the camera
@@ -313,6 +358,13 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
     if (walking && q.shops) {
       for (const g of idle) if (g.order < 0.8 - 0.35 * night || !g.sits) stand(g, g.y, g.kind, g.sits);
       for (const g of pumps) stand(g, BASE + 0.03 * METRE, g.id % 5, false);
+    }
+    draw.fun.frame(traffic.time, view);
+    if (draw.fun.changed) { draw.fun.changed = false; gl.shadowMap.needsUpdate = true; }
+    if (walking) {
+      const close = (y: Yard) => { const x = y.x + y.w / 2 - W / 2, z = y.z + y.d / 2 - D / 2; return away(x, z) < crowdReach * 1.6 + 6 && seen(x, z, 2.6); };
+      // At night the school is closed and the playgrounds are empty
+      if (night < 0.6) { for (const y of parked.yards) if (close(y)) pupilsOf(y, traffic.time, walk); for (const y of parked.parks) if (close(y)) playersOf(y, traffic.time, walk); }
     }
     draw.shops.frame(dt, q.shops, away, seen, ground, (p) => washing.has(p));
     if (draw.shops.changed) { draw.shops.changed = false; gl.shadowMap.needsUpdate = true; }

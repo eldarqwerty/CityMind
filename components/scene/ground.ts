@@ -1,5 +1,6 @@
 import type { Plot } from "@/sim/land";
-import { at, Cell, D, W, type Layout, type Rect } from "@/sim/layout";
+import { at, Cell, D, inside, W, type Layout, type Rect } from "@/sim/layout";
+import { groundsOf, lotBays } from "./grounds";
 
 /** Tools that draw in cells. */
 function painter(g: CanvasRenderingContext2D, px: number) {
@@ -70,23 +71,40 @@ export function paintGround(layout: Layout, px: number, builtRoads: Rect[] = [])
         g.lineWidth = 1;
         g.strokeRect(x * px + 0.5, z * px + 0.5, px / 2, px / 2);
         g.strokeRect((x + 0.5) * px + 0.5, (z + 0.5) * px + 0.5, px / 2, px / 2);
-      } else if (c === Cell.Parking) {
-        g.fillStyle = "rgba(255,255,255,.35)";
-        for (let i = 0; i < 3; i++) g.fillRect((x + i / 3) * px, (z + 0.1) * px, Math.max(1, px * 0.04), px * 0.5);
       }
     }
+  // Courtyards with cars and their drives are one piece of asphalt with a kerb
+  const { drives, lots, fair, square, playgrounds } = groundsOf(layout), hard = (x: number, z: number) => inside(x, z) && (cells[at(x, z)] === Cell.Parking || drives.has(at(x, z)));
+  for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) if (hard(x, z)) {
+    const t = Math.max(1, Math.round(px * 0.07));
+    g.fillStyle = "#c2bfb6"; g.fillRect(x * px, z * px, px, px);
+    const l = hard(x - 1, z) ? 0 : t, r = hard(x + 1, z) ? 0 : t, u = hard(x, z - 1) ? 0 : t, o = hard(x, z + 1) || (inside(x, z + 1) && cells[at(x, z + 1)] === Cell.Road) ? 0 : t;
+    g.fillStyle = "#4b525a"; g.fillRect(x * px + l, z * px + u, px - l - r, px - u - o);
+    if (cells[at(x, z)] === Cell.Parking) { g.fillStyle = "rgba(240,240,235,.75)"; for (let i = 0; i < 4; i++) g.fillRect(Math.round((x + i / 3) * px - (i === 3 ? px * 0.04 : 0)), Math.round((z + 0.1) * px), Math.max(1, Math.round(px * 0.04)), Math.round(px * 0.52)); }
+  }
   // Winding paths make parks readable from above
   g.strokeStyle = "rgba(226,214,184,.75)";
   g.lineWidth = px * 0.22;
   for (let z = 0; z < D; z++)
     for (let x = 0; x < W - 1; x++)
-      if (cells[at(x, z)] === Cell.Park && cells[at(x + 1, z)] === Cell.Park && (z % 5 === 3)) {
+      if (cells[at(x, z)] === Cell.Park && cells[at(x + 1, z)] === Cell.Park && z % 5 === 3 && ![fair, square, ...playgrounds].some((r) => r && x >= r.x - 1 && x <= r.x + r.w && z >= r.z && z < r.z + r.d)) {
         g.beginPath();
         const y = (v: number) => (z + 0.5 + 0.7 * Math.sin(v * 0.7)) * px;
         g.moveTo(x * px, y(x)); g.lineTo((x + 1.05) * px, y(x + 1.05)); g.stroke();
       }
 
   const { rect, street } = painter(g, px);
+  // Under their 3D shapes, and all there is of them on the 2D map
+  for (const l of lots) {
+    const w = l.dx ? 2 : 3, d = l.dx ? 3 : 2, cx = l.x + W / 2, cz = l.z + D / 2;
+    g.fillStyle = "#4b525a"; rect(cx - w / 2, cz - d / 2, w, d);
+    g.fillStyle = "rgba(240,240,235,.75)";
+    for (const [x, z] of lotBays()) for (const s of [-1, 1]) { const a = x + s * 0.125; if (l.dx) rect(cx + z * l.dx - 0.23, cz - a * l.dx - 0.012, 0.46, 0.03); else rect(cx + a * l.dz - 0.012, cz + z * l.dz - 0.23, 0.03, 0.46); }
+  }
+  const disc = (x: number, z: number, r: number, color: string) => { g.fillStyle = color; g.beginPath(); g.arc(x * px, z * px, r * px, 0, Math.PI * 2); g.fill(); };
+  if (square) { g.fillStyle = "#d3c8b3"; rect(square.x, square.z, square.w, square.d); const x = square.x + square.w / 2; disc(x, square.z + 1.55, 1.15, "#b98f76"); disc(x, square.z + 1.55, 0.8, "#2f6b45"); disc(x, square.z + square.d - 1.9, 0.9, "#9cc7dc"); }
+  if (fair) { const x = fair.x + fair.w / 2, z = fair.z + fair.d / 2; g.fillStyle = "#d8cdb8"; rect(x - 0.5, z, 1, fair.d / 2); disc(x, z + 0.55, 1, "#e0a13a"); disc(x, z + 0.55, 0.7, "#c8453b"); disc(fair.x + 1.42, fair.z + 0.95, 0.85, "#2f78c4"); disc(fair.x + fair.w - 1.02, fair.z + fair.d - 2, 0.8, "#8f5fb8"); }
+  for (const p of playgrounds) { g.fillStyle = "#d8b27a"; rect(p.x + 1.55, p.z + 1.25, 1.25, 1.3); }
   const clipLand = (x: number, z: number) => cells[at(x, z)] === Cell.Road;
   for (const l of layout.roads) {
     // Streets are drawn as runs of road cells, so they stop at the river

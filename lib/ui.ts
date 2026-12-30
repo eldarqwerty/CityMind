@@ -5,6 +5,9 @@ import type { LayerId } from "@/sim/layers";
 
 export type Selection = { type: "building"; id: string } | { type: "district"; id: number } | { type: "plot"; id: number };
 export type Light = "day" | "sunset" | "night" | "auto";
+export type Season = "auto" | "winter" | "summer";
+/** The automatic season follows the calendar: snow from December to February. */
+export const isWinter = (s: Season, month = new Date().getMonth()) => s === "winter" || (s === "auto" && (month === 11 || month < 2));
 export type Quality = "low" | "medium" | "high" | "auto";
 export type CameraCommand =
   | { type: "focus"; x: number; z: number; distance: number }
@@ -26,6 +29,7 @@ interface UI {
   roadStart: { x: number; z: number } | null;
   layer: LayerId | null;
   light: Light;
+  season: Season;
   quality: Quality;
   view: "3d" | "2d";
   webgl: boolean;
@@ -48,7 +52,7 @@ interface UI {
 }
 export const useUI = create<UI>()((set, get) => ({
   selection: null, hover: null, tool: null, rot: 0, cell: null, pinned: null, roadStart: null, layer: null,
-  light: "sunset", quality: "auto", view: "3d", webgl: true, chrome: true, entering: false, section: null, camera: null, ghosts: [],
+  light: "sunset", season: "auto", quality: "auto", view: "3d", webgl: true, chrome: true, entering: false, section: null, camera: null, ghosts: [],
   assistant: false, draft: "", tier: "high", hints: true,
   set: (patch) => set(patch),
   fly: (command) => set({ camera: { ...command, n: (get().camera?.n ?? 0) + 1 } }),
@@ -71,13 +75,14 @@ export function loadPrefs() {
     const p = JSON.parse(localStorage.getItem(KEY) ?? "{}");
     const patch: Partial<UI> = {};
     if (["day", "sunset", "night", "auto"].includes(p.light)) patch.light = p.light;
+    if (["auto", "winter", "summer"].includes(p.season)) patch.season = p.season;
     if (["low", "medium", "high", "auto"].includes(p.quality)) patch.quality = p.quality;
     if (["3d", "2d"].includes(p.view)) patch.view = p.view;
     if (p.hints === false) patch.hints = false;
     useUI.setState(patch);
   } catch { /* defaults stay in place when storage is blocked */ }
   return useUI.subscribe((s, prev) => {
-    if (s.light === prev.light && s.quality === prev.quality && s.view === prev.view && s.hints === prev.hints) return;
-    try { localStorage.setItem(KEY, JSON.stringify({ light: s.light, quality: s.quality, view: s.view, hints: s.hints })); } catch { /* ignore */ }
+    if (s.light === prev.light && s.season === prev.season && s.quality === prev.quality && s.view === prev.view && s.hints === prev.hints) return;
+    try { localStorage.setItem(KEY, JSON.stringify({ light: s.light, season: s.season, quality: s.quality, view: s.view, hints: s.hints })); } catch { /* ignore */ }
   });
 }

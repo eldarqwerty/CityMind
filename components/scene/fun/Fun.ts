@@ -30,9 +30,9 @@ export class Fun {
   constructor(private models: StreetModels) {}
 
   /** state.x of a model says how much snow stays on it. */
-  private set(name: string, geometry: THREE.BufferGeometry | undefined, at: { x: number; y?: number; z: number; turn: number; tint?: THREE.Color; size?: number }[], snow = 1, shadow = true) {
+  private set(name: string, geometry: THREE.BufferGeometry | undefined, at: { x: number; y?: number; z: number; turn: number; tint?: THREE.Color; size?: number }[], snow = 1, shadow = true, lit = 0) {
     const b = new Batch(name, geometry ?? new THREE.BufferGeometry(), this.material, at.length);
-    at.forEach((p, i) => b.put(p.x, p.y ?? 0.014, p.z, p.turn, M * (p.size ?? 1), M * (p.size ?? 1), p.tint ?? WHITE, snow));
+    at.forEach((p, i) => b.put(p.x, p.y ?? 0.014, p.z, p.turn, M * (p.size ?? 1), M * (p.size ?? 1), p.tint ?? WHITE, snow, lit));
     b.mesh.count = b.n; b.n = 0;
     b.mesh.castShadow = shadow; b.mesh.receiveShadow = true; b.mesh.frustumCulled = true; b.mesh.computeBoundingSphere();
     this.meshes.push(b); this.group.add(b.mesh);
@@ -63,7 +63,7 @@ export class Fun {
       const plan = squarePlan(square), x = square.x + square.w / 2 - W / 2, z = square.z + square.d / 2 - D / 2, at = (p: { x: number; z: number; turn: number }, tint = WHITE, size = 1) => ({ x: x + p.x, z: z + p.z, turn: p.turn, tint, size });
       this.square = { r: square, x, z, plan, winter, ways: squareWays(square) };
       if (winter) {
-        this.set("square_tree", this.models.xmas_tree, [at(plan.tree)], 0.8); this.set("square_lights", this.models.xmas_lights, [at(plan.tree)], 0, false); this.set("square_arch", this.models.xmas_arch, [at(plan.arch)], 0.8);
+        this.set("square_tree", this.models.xmas_tree, [at(plan.tree)], 0.8, true, 0.75); this.set("square_lights", this.models.xmas_lights, [at(plan.tree)], 0, false); this.set("square_arch", this.models.xmas_arch, [at(plan.arch)], 0.8);
         this.set("square_stalls", this.models.xmas_stall, plan.stalls.map((p, i) => at(p, ROOFS[i % 3]))); this.set("square_snowmen", this.models.xmas_snowman, plan.snowmen.map((p, i) => at(p, WHITE, i === 2 ? 1.15 : 0.9))); this.set("square_deer", this.models.xmas_deer, plan.deer.map((p) => at(p)), 0, false);
       }
     }
@@ -115,7 +115,7 @@ export class Fun {
   private gather(f: NonNullable<Fun["square"]>, time: number, v: FunView) {
     const { plan: p, x, z } = f;
     if (v.away(x, z) > v.range * 1.5 + 60 || !v.seen(x, z, 6)) return;
-    if (v.night > 0.03 && f.winter) { v.light(x + p.tree.x, z + p.tree.z, 4.6, 0.85); v.light(x + p.rink.x, z + p.rink.z, 3.6, 0.6); for (const s of p.stalls) v.light(x + s.x - Math.sign(s.x) * 0.2, z + s.z, 1, 0.45); }
+    if (v.night > 0.03 && f.winter) { v.light(x + p.tree.x, z + p.tree.z, 4.6, 0.85); v.light(x + p.rink.x, z + p.rink.z, 3.8, 0.75); v.light(x, z + p.hd - 0.6, 2.4, 0.6); for (const s of p.stalls) v.light(x + s.x - Math.sign(s.x) * 0.2, z + s.z, 1, 0.45); }
     if (v.away(x, z) > v.range * 1.5 + 6) return;
     f.ways.forEach((w, k) => this.stroll(w, k ? 12 : 20, 3300 + k * 40, time, x, z, v));
     if (!f.winter) return;

@@ -158,7 +158,8 @@ export function beaconMaterial() {
 /** Fun fair and New Year square: u 1 takes the tint, v 1 is a warm lamp, v 0.5 a coloured one that blinks. */
 export const funMaterial = () => patched("fun", null, { head: "varying vec3 vSpot;", color: "vColor.rgb *= mix(vec3(1.0), instanceColor, step(0.5, uv.x)); vSpot = position;" }, {
   head: "varying vec3 vSpot;", snow: "vCode.y > 0.3 ? 0.0 : vState.x",
-  glow: `if (vCode.y > 0.75) totalEmissiveRadiance += diffuseColor.rgb * (0.5 + 2.6 * uNight);
-    else if (vCode.y > 0.3) { float wave = 0.5 + 0.5 * sin(uStreet * 3.2 + vSpot.x * 1.3 + vSpot.y * 2.1 + vSpot.z * 0.9); totalEmissiveRadiance += diffuseColor.rgb * (0.35 + 3.4 * uNight) * (0.25 + 0.75 * wave * wave); }
-    else totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.14 * (gBare * 0.5 + 0.5);`,
+  // aState.y: how strongly the lamps on a thing light it up at night
+  glow: `if (vCode.y > 0.75) totalEmissiveRadiance += diffuseColor.rgb * (0.5 + 3.6 * uNight);
+    else if (vCode.y > 0.3) { float wave = 0.5 + 0.5 * sin(uStreet * 3.2 + vSpot.x * 1.3 + vSpot.y * 2.1 + vSpot.z * 0.9); totalEmissiveRadiance += diffuseColor.rgb * (0.35 + 6.0 * uNight) * (0.3 + 0.7 * wave * wave); }
+    else totalEmissiveRadiance += diffuseColor.rgb * uNight * (0.16 + vState.y) * (gBare * 0.6 + 0.4);`,
 });

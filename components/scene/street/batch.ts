@@ -40,12 +40,12 @@ export class Batch {
     if (pants) pants.toArray(this.pants!.array, i * 3);
   }
   /** A fixed thing with its own height, turned around the vertical axis. */
-  put(x: number, y: number, z: number, turn: number, wide: number, high: number, color: THREE.Color, a = 0) {
+  put(x: number, y: number, z: number, turn: number, wide: number, high: number, color: THREE.Color, a = 0, b = 0) {
     if (this.full) return;
     const i = this.n++, cos = Math.cos(turn) * wide, sin = Math.sin(turn) * wide;
     this.mesh.instanceMatrix.array.set([cos, 0, -sin, 0, 0, high, 0, 0, sin, 0, cos, 0, x, y, z, 1], i * 16);
     color.toArray(this.mesh.instanceColor!.array, i * 3);
-    this.state.array[i * 4] = a;
+    this.state.array[i * 4] = a; this.state.array[i * 4 + 1] = b;
   }
   flush() {
     this.mesh.count = this.n;

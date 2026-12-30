@@ -401,6 +401,35 @@ def boat(name, length, width, cabin_y, cabin_length, height, decks):
         for i in range(int(length / 2)):
             m.add(tube(0.018, 0.5, 5, (s * w * 0.86, a * 0.92 - i * 1.3, top + 0.28)), CHROME)
         m.add(box(s * w * 0.86, a * 0.92 - (int(length / 2) - 1) * 0.65, top + 0.52, 0.03, (int(length / 2) - 1) * 1.3, 0.03), CHROME)
+    # Seats and railings for the passengers, who are drawn by the page: components/scene/street/aboard.ts
+    wood = (0.42, 0.22, 0.09)
+
+    def bench(x, y, floor, sx, back):
+        m.add(box(x, y, floor + 0.44, sx, 0.42, 0.07), wood)
+        for s in (-1, 1):
+            m.add(box(x + s * (sx / 2 - 0.15), y, floor + 0.22, 0.08, 0.36, 0.44), (0.3, 0.32, 0.34))
+        m.add(box(x, y + back * 0.24, floor + 0.72, sx, 0.05, 0.34), wood)
+
+    if decks == 1:
+        bench(0, a * 0.78, top + 0.05, width * 0.62, 1)
+        for s in (-1, 1):
+            m.add(tube(0.2, 0.09, 10, (s * width * 0.37, cabin_y + 0.9, top + height * 0.62), axis="X"), (0.85, 0.16, 0.04))
+    else:
+        roof, long, half = z + 0.07, cabin_length * 0.72 * 1.06, width * 0.31
+        for y in (-3.2, -1.2, 0.8, 2.8, 4.8):
+            bench(-width * 0.16, cabin_y + y - 0.8, roof, width * 0.26, 1)
+            bench(width * 0.16, cabin_y + y - 0.8, roof, width * 0.26, 1)
+        ends = [(-half, -long / 2 + 0.15), (half, -long / 2 + 0.15), (half, long / 2 - 0.15), (-half, long / 2 - 0.15)]
+        for (x0, y0), (x1, y1) in zip(ends, ends[1:] + ends[:1]):
+            n = max(2, round(math.hypot(x1 - x0, y1 - y0) / 1.4))
+            for h in (0.55, 1.05):
+                m.add(box((x0 + x1) / 2, cabin_y + (y0 + y1) / 2, roof + h, abs(x1 - x0) + 0.05, abs(y1 - y0) + 0.05, 0.05), CHROME)
+            for i in range(n):
+                m.add(tube(0.022, 1.05, 5, (x0 + (x1 - x0) * i / n, cabin_y + y0 + (y1 - y0) * i / n, roof + 0.52)), CHROME)
+        for s in (-1, 1):
+            for y in (-3.5, 1.0, 5.5):
+                m.add(tube(0.34, 0.12, 12, (s * width * 0.37, cabin_y + y, 1.29 + height * 0.8), axis="X"), (0.85, 0.16, 0.04))
+                m.add(tube(0.17, 0.14, 10, (s * width * 0.37, cabin_y + y, 1.29 + height * 0.8), axis="X"), WHITE)
     return m.finish()
 
 

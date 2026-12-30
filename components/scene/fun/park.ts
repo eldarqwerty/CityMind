@@ -25,6 +25,9 @@ export function fairParts(pen: Pen, r: Rect) {
   for (const [x, z] of [[-0.56, hd - 0.75], [0.56, hd - 0.75], [-0.56, hd - 2.0], [0.56, hd - 2.0], [-hw + 1.9, -0.25], [-hw + 0.3, -0.35], [hw - 0.3, 0.2], [-hw + 2.4, hd - 0.4]]) lampPost(pen, x, z);
   for (const [x, z] of [[-1.2, p.carousel.z + 0.6], [1.2, p.carousel.z - 0.5], [-0.62, hd - 1.45], [0.62, hd - 1.5]]) { add("cyl", x, 0.012, z, 0.34, 0.03, 0.34, 0xb9b2a4); for (let i = 0; i < 9; i++) { const a = i * 2.4, q = 0.03 + 0.012 * i; add("dome", x + Math.cos(a) * q, 0.04, z + Math.sin(a) * q, 0.07, 0.07, 0.07, [0xd8647a, 0xe8c25a, 0x8f6fb8, 0xf4f4f0][i % 4], { detail: true }); } }
   for (const [x, z, s] of [[hw - 0.35, hd - 0.4, 0.7], [-hw + 0.36, hd - 0.36, 0.6], [hw - 1.9, hd - 0.42, 0.6], [-hw + 0.35, -hd + 0.36, 0.7], [-hw + 2.75, -hd + 0.3, 0.6], [hw - 0.34, hd - 3.2, 0.6]]) tree(x, z, s);
+  // Trees on the lawns between the rides, away from paths and rails
+  for (const [x, z, s] of [[-1.65, p.carousel.z + 0.2, 0.6], [-1.75, p.carousel.z - 0.75, 0.5], [hw - 1.0, 0.3, 0.55], [hw - 1.75, 0.55, 0.5], [1.45, hd - 1.15, 0.5], [-hw + 0.35, -0.75, 0.55], [-0.35, -hd + 1.0, 0.6], [-0.3, -hd + 2.0, 0.5], [0.9, hd - 3.05, 0.45]]) tree(x, z, s);
+  for (const [x, z] of [[-1.45, p.carousel.z + 0.75], [1.3, hd - 1.55], [hw - 1.35, 0.42]]) hedge(pen, x, z, 0.5, 0.09, 0.09);
   box(0, 0.0, hd - 0.04, 1.0, 0.014, 0.1, ASPHALT, 0, 2);
 }
 
@@ -47,6 +50,10 @@ export function squareParts(pen: Pen, r: Rect, winter: boolean) {
     add("cyl", t.x, 0.012, t.z, 1.7, 0.05, 1.7, 0xb9b2a4); add("cyl", t.x, 0.05, t.z, 1.6, 0.03, 1.6, LAWN); add("tree", t.x, 0.06, t.z, 1.9, 1.9, 1.9, 0xffffff, { detail: true });
     for (let i = 0; i < 20; i++) { const a = (i / 20) * 6.283; add("dome", t.x + Math.cos(a) * 0.68, 0.07, t.z + Math.sin(a) * 0.68, 0.13, 0.1, 0.13, [0xd8647a, 0xe8c25a, 0x8f6fb8, 0xf4f4f0][i % 4], { detail: true }); }
     for (const s of [-1, 1]) iceCream(pen, s * (hw - 1.0), hd - 0.8);
+    // Rings and rays in the paving, benches around the fountain, two green islands with trees
+    add("cyl", k.x, 0.0128, k.z, 2.7, 0.012, 2.7, 0xb98f76, { style: Style.Paving }); add("cyl", k.x, 0.0133, k.z, 2.45, 0.012, 2.45, 0xcfc4b0, { style: Style.Paving }); box(0, 0.0122, (t.z + k.z) / 2, 0.5, 0.012, k.z - t.z, 0xb98f76, Style.Paving); box(0, 0.0122, (k.z + hd) / 2, 0.5, 0.012, hd - k.z, 0xb98f76, Style.Paving);
+    for (let i = 0; i < 8; i++) { const a = ((i + 0.5) / 8) * 6.283; bench(pen, k.x + Math.cos(a) * 1.08, k.z + Math.sin(a) * 1.08, Math.abs(Math.cos(a)) > 0.7 ? "z" : "x"); }
+    for (const s of [-1, 1]) { const x = s * (hw / 2 + 0.05), z = (t.z + k.z) / 2 - 0.1, long = Math.min(2.6, r.d * 0.34); box(x, 0.012, z, 0.96, 0.045, long, 0xb9b2a4); box(x, 0.05, z, 0.88, 0.012, long - 0.08, LAWN); for (const [i, q] of [-0.34, 0, 0.34].entries()) tree(x + (i % 2 ? 0.16 : -0.12), z + q * long, 0.75); for (let i = 0; i < 14; i++) add("dome", x + 0.32 * (i % 2 ? 1 : -1), 0.055, z + ((i + 0.5) / 14 - 0.5) * (long - 0.2), 0.11, 0.09, 0.11, [0xd8647a, 0xe8c25a, 0x8f6fb8, 0xf4f4f0][i % 4], { detail: true }); }
   }
   for (const s of [-1, 1]) { for (let i = 0, n = Math.floor(r.d / 1.1); i < n; i++) { const z = -hd + 0.6 + (i + 0.5) * ((r.d - 1.2) / n); lampPost(pen, s * (hw - 0.12), z); if (!winter) { planter(pen, s * (hw - 0.4), z, 0.16, 0.4); bench(pen, s * (hw - 0.65), z, "z"); } } }
   for (const x of [-0.62, 0.62]) for (const s of [-1, 1]) if (x * s > 0) bench(pen, x + s * 0.35, hd - 0.62);

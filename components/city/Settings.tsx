@@ -5,7 +5,7 @@ import { Download, FileUp, RotateCcw, Save, Trash2 } from "lucide-react";
 import { useGame } from "@/lib/game";
 import { LOCALE_NAME, LOCALES, useLocale, useT } from "@/lib/i18n";
 import { download, toCsv } from "@/lib/files";
-import { useUI, type Light, type Quality } from "@/lib/ui";
+import { useUI, type Light, type Quality, type Season } from "@/lib/ui";
 import { DEFAULT_SEED } from "@/sim/layout";
 import { Button, Dialog, IconButton, Segmented } from "../ui";
 import { Account } from "./Account";
@@ -28,7 +28,7 @@ function FrameRate() {
 }
 export function SettingsPanel() {
   const { t, f, locale } = useT();
-  const { quality, light, view, webgl, tier, hints, set } = useUI();
+  const { quality, light, season, view, webgl, tier, hints, set } = useUI();
   const g = useGame();
   const setLocale = useLocale((s) => s.setLocale);
   const [name, setName] = useState(""), [city, setCity] = useState(""), [seed, setSeed] = useState(String(DEFAULT_SEED));
@@ -56,6 +56,7 @@ export function SettingsPanel() {
         <Segmented label={t("settings.view")} value={webgl ? view : "2d"} onChange={(v) => set({ view: v })} options={[{ value: "3d", label: t("view.3d") }, { value: "2d", label: t("view.2d") }]} />
         {webgl ? null : <p className="text-xs text-warn">{t("settings.noWebgl")}</p>}
         <Segmented<Light> label={t("light.label")} value={light} onChange={(v) => set({ light: v })} options={(["day", "sunset", "night", "auto"] as const).map((v) => ({ value: v, label: t("light." + v) }))} />
+        <Segmented<Season> label={t("season.label")} value={season} onChange={(v) => set({ season: v })} options={(["auto", "winter", "summer"] as const).map((v) => ({ value: v, label: t("season." + v) }))} />
       </Row>
       <Row title={t("settings.simulation")}><label className="flex min-h-8 items-center gap-2.5 text-[13px]"><input type="checkbox" className="size-4 accent-[#3984ff]" checked={g.pauseOnEvents} onChange={(e) => useGame.setState({ pauseOnEvents: e.target.checked })} />{t("settings.pauseOnEvents")}</label><label className="flex min-h-8 items-center gap-2.5 text-[13px] max-md:hidden"><input type="checkbox" className="size-4 accent-[#3984ff]" checked={hints} onChange={(e) => set({ hints: e.target.checked })} />{t("hint.show")}</label></Row>
       <Row title={t("ui.language")}><Segmented label={t("ui.language")} value={locale} onChange={(l) => void setLocale(l)} options={LOCALES.map((l) => ({ value: l, label: LOCALE_NAME[l] }))} /></Row>

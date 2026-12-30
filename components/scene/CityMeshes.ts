@@ -4,6 +4,7 @@ import { hash01 } from "@/sim/rng";
 import { facadeMaterial, sharedGeometries } from "./materials";
 import { FAR, kindAt, leafColor, planted, spots, Tree, treeMaterial, type Spot } from "./nature/trees";
 import { isBusiness } from "@/sim/catalog";
+import type { Decor } from "./grounds";
 import { partsFor, type Geo, type Part, type SceneBuilding } from "./parts";
 
 const NX = 5, NZ = 4;
@@ -54,7 +55,7 @@ export class CityMeshes {
       for (const b of lists[i]) {
         // Finished businesses have detailed models with cars and people, see street/shops.ts
         if (isBusiness(b.kind) && b.progress >= 1) continue;
-        for (const part of partsFor(b)) {
+        for (const part of (b as Partial<Decor>).parts ?? partsFor(b)) {
           if (part.move) continue;
           const id = part.geo + (part.detail === 2 ? "*" : part.detail ? "+" : "");
           let list = buckets.get(id);

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { NOISE, noiseTexture } from "./nature/noise";
-import { leafyGeometry, spruceGeometry } from "./nature/trees";
+import { leafyGeometry, snow, spruceGeometry } from "./nature/trees";
 import type { Geo } from "./parts";
 
 /** One set of shared uniforms drives every material, so a change of light or heat layer costs nothing. */
@@ -14,7 +14,7 @@ export const uniforms = {
   /** 0 leaves out the finest details of ground and water. */
   uDetail: { value: 1 },
   /** 0 summer, 1 snow on everything that looks up. */
-  uSnow: { value: 0 },
+  uSnow: snow,
 };
 /** Colour of snow and how much of it lies on a surface. up: height of the normal, n: noise from 0 to 1. */
 export const SNOW = /* glsl */ `
@@ -184,7 +184,7 @@ const FACADE = /* glsl */ `
     float n = fbm(vWorld.xz * 0.9 + vWorld.y, 0.9), soft = mix(0.5, vn(vWorld.xz * 14.0, 14.0), near), low = 1.0 - smoothstep(0.03, 0.09, vWorld.y);
     float lum0 = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)), lies = snowOn(vUp, 0.6 * n + 0.4 * soft);
     // Drives and yards are cleared, only patches stay there
-    lies *= mix(1.0, smoothstep(0.42, 0.62, n * 0.7 + 0.3 * soft) * mix(0.35, 0.9, smoothstep(0.03, 0.2, lum0)), low);
+    lies *= mix(1.0, smoothstep(0.42, 0.62, n * 0.7 + 0.3 * soft) * mix(0.35, 0.9, smoothstep(0.03, 0.2, lum0)), low * (1.0 - smoothstep(1.12, 1.3, diffuseColor.g / max(diffuseColor.r, 0.01)) * step(diffuseColor.b * 1.15, diffuseColor.g)));
     // The layer has an edge that hangs over the wall
     if (side > 0.5 && vBox.w + vBox.y > 0.16) lies = max(lies, uSnow * step(0.0, vUp + 0.3) * smoothstep(0.0, 0.004 + px, vLocal.y - vBox.y + min(0.02 + 0.012 * sin(q.x * 31.0 + vFx.y) * near, vBox.y * 0.6)) * step(0.05, wide));
     diffuseColor.rgb = mix(diffuseColor.rgb, snowTone(0.5 * n + 0.5 * soft), lies);

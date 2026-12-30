@@ -11,6 +11,8 @@ export interface Spot { x: number; y: number; z: number; s: number; h: number; t
 
 /** Distance at which the detailed trees begin. Zero until their file is loaded. */
 export const nearTrees = { value: 0 };
+/** The same value as uSnow in materials.ts, which imports this file. */
+export const snow = { value: 0 };
 /** Share of the planted trees that the present quality level shows. */
 export const planted = { share: 1 };
 /** All places by their owner: a chunk of the city, free land, the surroundings. */
@@ -75,9 +77,11 @@ export function rockGeometry() {
 export function treeMaterial() {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uNear = nearTrees;
-    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nuniform float uNear;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\n#ifdef USE_INSTANCING\nif (distance(cameraPosition, instanceMatrix[3].xyz) < uNear) transformed *= 0.0;\n#endif");
+    shader.uniforms.uNear = nearTrees; shader.uniforms.uSnow = snow;
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nuniform float uNear; varying float vRise;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRise = normal.y;\n#ifdef USE_INSTANCING\nif (distance(cameraPosition, instanceMatrix[3].xyz) < uNear) transformed *= 0.0;\n#endif");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uSnow; varying float vRise;")
+      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.92), uSnow * 0.88 * smoothstep(0.12, 0.5, vRise));");
   };
   return material;
 }
