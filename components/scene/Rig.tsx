@@ -6,6 +6,7 @@ import { OrbitControls } from "@react-three/drei";
 import type { OrbitControls as Controls } from "three-stdlib";
 import { D, W, type Layout } from "@/sim/layout";
 import { Gesture } from "@/lib/gesture";
+import { padWheel, usePad } from "@/lib/pointer";
 import { useUI } from "@/lib/ui";
 import { hold, over } from "./limits";
 
@@ -19,6 +20,7 @@ const TOP: Pose = { x: 0, z: 0, distance: 98, azimuth: 0, polar: 0.02 };
 const CLOSEST = 0.55, FARTHEST = 150;
 /** Close up the camera looks at people and cars, not at the asphalt under them. */
 const lift = (distance: number) => 0.1 * (1 - THREE.MathUtils.smoothstep(distance, 1, 5));
+const MOUSE = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }, PAD = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
 const PINCH = 1.8, STEEPEST = 1.47;
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
@@ -29,7 +31,7 @@ export function Rig({ mode, layout }: { mode: SceneMode; layout: Layout }) {
   const flight = useRef<{ from: Pose; to: Pose; t: number; seconds: number } | null>(null);
   const keys = useRef(new Set<string>());
   const calm = useRef(false);
-  const narrow = size.width < 700;
+  const narrow = size.width < 700, pad = usePad();
 
   const pose = (): Pose => {
     const target = controls.current!.target, s = new THREE.Spherical().setFromVector3(camera.position.clone().sub(target));
@@ -102,13 +104,21 @@ export function Rig({ mode, layout }: { mode: SceneMode; layout: Layout }) {
     if (mode !== "city") return;
     const gesture = new Gesture();
     const orbit = (turn: number, tilt: number) => { flight.current = null; const p = pose(); place({ ...p, azimuth: p.azimuth + turn, polar: THREE.MathUtils.clamp(p.polar + tilt, 0.02, STEEPEST) }); };
+    /** Two fingers push the map: what lies under them moves along. */
+    const push = (x: number, y: number) => {
+      flight.current = null;
+      const p = pose(), unit = (2 * p.distance * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2))) / gl.domElement.clientHeight;
+      // Seen from the side the ground is shortened, but at the horizon it must not fly away
+      const right = x * unit, back = (y * unit) / Math.max(0.6, Math.cos(p.polar)), sin = Math.sin(p.azimuth), cos = Math.cos(p.azimuth);
+      place({ ...p, x: p.x + cos * right + sin * back, z: p.z - sin * right + cos * back });
+    };
     const wheel = (e: WheelEvent) => {
       const c = controls.current;
       if (!c) return;
       // Also keeps a sideways swipe from leaving the page
       e.preventDefault();
-      const { turn, tilt, zoom } = gesture.read(e as WheelEvent & { wheelDeltaY?: number });
-      if (zoom === 1) { e.stopPropagation(); if (turn || tilt) orbit(turn, tilt); return; }
+      const event = e as WheelEvent & { wheelDeltaY?: number }, { turn, tilt, zoom, x, y } = gesture.read(event, padWheel(event));
+      if (zoom === 1) { e.stopPropagation(); if (turn || tilt) orbit(turn, tilt); else if (x || y) push(x, y); return; }
       // The controls zoom to the pointer by 0.95 to the power of this speed
       c.zoomSpeed = Math.abs(Math.log(zoom) / Math.log(0.95));
     };
@@ -157,13 +167,14 @@ export function Rig({ mode, layout }: { mode: SceneMode; layout: Layout }) {
     const k = keys.current;
     const x = Number(k.has("KeyD") || k.has("ArrowRight")) - Number(k.has("KeyA") || k.has("ArrowLeft"));
     const y = Number(k.has("KeyW") || k.has("ArrowUp")) - Number(k.has("KeyS") || k.has("ArrowDown"));
-    const turn = Number(k.has("KeyE")) - Number(k.has("KeyQ"));
+    const turn = Number(k.has("KeyE")) - Number(k.has("KeyQ")), closer = Number(k.has("Equal") || k.has("NumpadAdd")) - Number(k.has("Minus") || k.has("NumpadSubtract"));
     if (x || y) {
       const p = pose(), speed = dt * (Math.min(6, p.distance) + p.distance * 0.75);
       const dx = (Math.cos(p.azimuth) * x - Math.sin(p.azimuth) * y) * speed, dz = (-Math.sin(p.azimuth) * x - Math.cos(p.azimuth) * y) * speed;
       c.target.x += dx; c.target.z += dz; camera.position.x += dx; camera.position.z += dz;
     }
     if (turn) { const p = pose(); place({ ...p, azimuth: p.azimuth + turn * dt * 1.5 }); }
+    if (closer) { const p = pose(); place({ ...p, distance: THREE.MathUtils.clamp(p.distance * Math.exp(-closer * dt * 1.4), CLOSEST, FARTHEST) }); }
     // The camera never leaves the city and the land around it
     const [hx, hz] = hold(c.target.x, c.target.z), cx = hx - c.target.x, cz = hz - c.target.z;
     if (cx || cz) { c.target.x += cx; c.target.z += cz; camera.position.x += cx; camera.position.z += cz; }
@@ -174,8 +185,9 @@ export function Rig({ mode, layout }: { mode: SceneMode; layout: Layout }) {
 
   return (
     <OrbitControls
-      ref={controls} enabled={mode === "city"} enableDamping dampingFactor={0.12} zoomToCursor zoomSpeed={PINCH} minDistance={CLOSEST} maxDistance={FARTHEST} maxPolarAngle={STEEPEST} screenSpacePanning={false}
-      mouseButtons={{ LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }} touches={{ ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }}
+      ref={controls} enabled={mode === "city"} enableDamping dampingFactor={0.12} zoomToCursor zoomSpeed={PINCH} rotateSpeed={pad ? 1.15 : 1} minDistance={CLOSEST} maxDistance={FARTHEST} maxPolarAngle={STEEPEST} screenSpacePanning={false}
+      // On a touchpad a second button is hard to hold, so one pressed finger turns and two move. Shift swaps the first button on every device.
+      mouseButtons={pad ? PAD : MOUSE} touches={{ ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }}
     />
   );
 }

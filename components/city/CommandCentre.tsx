@@ -7,7 +7,7 @@ import { useUI } from "@/lib/ui";
 import { Button, Logo } from "../ui";
 import { Assistant } from "./Assistant";
 import { Hints } from "./Advice";
-import { Dock, HoverTip, Legend } from "./Dock";
+import { Dock, HoverTip, Legend, PadTip } from "./Dock";
 import { Inspector } from "./Inspector";
 import { MayorDialogs } from "./Mayor";
 import { Rail } from "./Rail";
@@ -72,7 +72,7 @@ export function CommandCentre() {
         <>
           <TopBar /><Rail /><SectionPanel /><Alerts /><Hints />
           {assistant && !right ? <Assistant /> : <Inspector />}
-          <Legend covered={!!section} /><Dock covered={!!section || right || assistant} />
+          <Legend covered={!!section} /><Dock covered={!!section || right || assistant} />{section || right || assistant || entering ? null : <PadTip />}
           {!assistant && !right ? <Button className="panel absolute right-3 bottom-3 z-[9] max-md:bottom-[118px]" onClick={() => set({ assistant: true })}><MessagesSquare size={16} />{t("assistant.open")}</Button> : null}
         </>
       ) : <Button className="panel absolute top-3 right-3" onClick={() => set({ chrome: true })}><Minimize2 size={15} />{t("ui.showAll")}</Button>}

@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEven
 import { CATALOG, type Kind } from "@/sim/catalog";
 import { groundAt, plotsOf } from "@/sim/land";
 import { at, D, inside, W } from "@/sim/layout";
+import { Gesture } from "@/lib/gesture";
+import { padWheel } from "@/lib/pointer";
 import { useUI } from "@/lib/ui";
 import type { CityViewProps } from "./CityCanvas";
 import { DEPOSIT_COLOR, DepositIcon } from "../DepositIcon";
@@ -87,7 +89,13 @@ export default function CityMap2D({ interactive = true, ...p }: Omit<CityViewPro
   useEffect(() => {
     const el = svg.current!;
     if (!interactive) return;
-    const wheel = (e: WheelEvent) => { e.preventDefault(); const q = point(e.clientX, e.clientY); zoom(e.deltaY > 0 ? 1.15 : 0.87, q.x, q.y); };
+    const gesture = new Gesture();
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const event = e as WheelEvent & { wheelDeltaY?: number }, m = gesture.read(event, padWheel(event)), q = point(e.clientX, e.clientY), k = 1 / svg.current!.getScreenCTM()!.a;
+      if (m.x || m.y) setView((v) => clamp({ ...v, x: v.x + m.x * k, y: v.y + m.y * k }));
+      else if (m.zoom !== 1) zoom(m.zoom, q.x, q.y);
+    };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
     // eslint-disable-next-line react-hooks/exhaustive-deps

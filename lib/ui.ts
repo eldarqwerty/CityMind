@@ -31,6 +31,11 @@ interface UI {
   light: Light;
   season: Season;
   quality: Quality;
+  /** how the camera is moved. seen: the device that the wheel events have shown, see lib/pointer.ts */
+  pointer: "auto" | "mouse" | "touchpad";
+  seen: "mouse" | "touchpad" | null;
+  /** the card that explains the touchpad has been read */
+  padRead: boolean;
   view: "3d" | "2d";
   webgl: boolean;
   chrome: boolean;
@@ -52,7 +57,7 @@ interface UI {
 }
 export const useUI = create<UI>()((set, get) => ({
   selection: null, hover: null, tool: null, rot: 0, cell: null, pinned: null, roadStart: null, layer: null,
-  light: "sunset", season: "auto", quality: "auto", view: "3d", webgl: true, chrome: true, entering: false, section: null, camera: null, ghosts: [],
+  light: "sunset", season: "auto", quality: "auto", pointer: "auto", seen: null, padRead: false, view: "3d", webgl: true, chrome: true, entering: false, section: null, camera: null, ghosts: [],
   assistant: false, draft: "", tier: "high", hints: true,
   set: (patch) => set(patch),
   fly: (command) => set({ camera: { ...command, n: (get().camera?.n ?? 0) + 1 } }),
@@ -68,7 +73,7 @@ export const useUI = create<UI>()((set, get) => ({
   },
 }));
 
-const KEY = "cm2:prefs";
+const KEY = "cm2:prefs", SAVED = ["light", "season", "quality", "view", "hints", "pointer", "seen", "padRead"] as const;
 /** Interface preferences live in the browser. The city itself is stored by lib/game.ts. */
 export function loadPrefs() {
   try {
@@ -78,11 +83,14 @@ export function loadPrefs() {
     if (["auto", "winter", "summer"].includes(p.season)) patch.season = p.season;
     if (["low", "medium", "high", "auto"].includes(p.quality)) patch.quality = p.quality;
     if (["3d", "2d"].includes(p.view)) patch.view = p.view;
+    if (["auto", "mouse", "touchpad"].includes(p.pointer)) patch.pointer = p.pointer;
+    if (["mouse", "touchpad"].includes(p.seen)) patch.seen = p.seen;
+    if (p.padRead === true) patch.padRead = true;
     if (p.hints === false) patch.hints = false;
     useUI.setState(patch);
   } catch { /* defaults stay in place when storage is blocked */ }
   return useUI.subscribe((s, prev) => {
-    if (s.light === prev.light && s.season === prev.season && s.quality === prev.quality && s.view === prev.view && s.hints === prev.hints) return;
-    try { localStorage.setItem(KEY, JSON.stringify({ light: s.light, season: s.season, quality: s.quality, view: s.view, hints: s.hints })); } catch { /* ignore */ }
+    if (SAVED.every((k) => s[k] === prev[k])) return;
+    try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(SAVED.map((k) => [k, s[k]])))); } catch { /* ignore */ }
   });
 }

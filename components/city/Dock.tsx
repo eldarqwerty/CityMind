@@ -7,9 +7,10 @@ import { LAYER_IDS, LAYERS, layerColor, layerRange, layerValue } from "@/sim/lay
 import { objects } from "@/sim/placement";
 import { useGame } from "@/lib/game";
 import { useT } from "@/lib/i18n";
+import { usePad } from "@/lib/pointer";
 import { isWinter, useUI, type Light } from "@/lib/ui";
 import { layerText } from "@/lib/view";
-import { cn, IconButton, Segmented } from "../ui";
+import { Button, cn, IconButton, Segmented } from "../ui";
 import { Menu, MenuItem } from "../ui/Menu";
 import { why } from "./Inspector";
 import { KIND_ICON } from "./kinds";
@@ -43,7 +44,7 @@ export function Dock({ covered }: { covered: boolean }) {
   const { t } = useT();
   const { tool, layer, light, season, view, webgl, set, fly } = useUI();
   const [tray, setTray] = useState(false), visiting = useGame((s) => s.visiting);
-  const Light = LIGHT[light];
+  const Light = LIGHT[light], pad = usePad();
   return (
     <div className={cn("absolute inset-x-0 z-10 mx-auto flex w-fit flex-col items-center max-md:bottom-[66px] md:bottom-3", covered && "max-md:hidden")}>
       {tray ? <Tray onClose={() => setTray(false)} /> : null}
@@ -61,6 +62,7 @@ export function Dock({ covered }: { covered: boolean }) {
             {(["reset", "iso", "top"] as const).map((c) => <MenuItem key={c} onClick={() => { fly({ type: c }); close(); }}>{t("camera." + c)}</MenuItem>)}
             <div className="my-1 border-t" />
             {(["3d", "2d"] as const).map((v) => <MenuItem key={v} pressed={webgl ? view === v : v === "2d"} onClick={() => { set({ view: v }); close(); }}>{t("view." + v)}</MenuItem>)}
+            <div className="contents pointer-coarse:hidden"><div className="my-1 border-t" />{(["mouse", "touchpad"] as const).map((v) => <MenuItem key={v} pressed={pad === (v === "touchpad")} onClick={() => { set({ pointer: v }); close(); }}>{t("control." + v)}</MenuItem>)}</div>
           </>}
         </Menu>
         <Menu up label={t("light.label")} trigger={<Light size={17} />}>
@@ -70,6 +72,18 @@ export function Dock({ covered }: { covered: boolean }) {
         </Menu>
       </div>
     </div>
+  );
+}
+
+/** Shown once to people with a touchpad: the three moves of the camera. */
+export function PadTip() {
+  const pad = usePad(), { padRead, view, webgl, tool, set } = useUI(), { t } = useT();
+  if (!pad || padRead || view === "2d" || !webgl || tool) return null;
+  return (
+    <section aria-label={t("pad.label")} data-pad className="panel sheet absolute inset-x-0 bottom-[64px] z-10 mx-auto flex w-fit items-center gap-4 py-2 pr-2 pl-4 text-[13px] max-lg:hidden pointer-coarse:hidden">
+      {(["turn", "move", "zoom"] as const).map((k) => <span key={k}><b className="block font-medium">{t(`pad.${k}`)}</b><span className="text-soft">{t(`pad.${k}How`)}</span></span>)}
+      <Button onClick={() => set({ padRead: true })}>{t("pad.ok")}</Button>
+    </section>
   );
 }
 

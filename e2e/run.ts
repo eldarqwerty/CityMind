@@ -259,6 +259,17 @@ async function scene(browser: Browser) {
   assert.ok(hit, "a click selects a building");
   await page.keyboard.press("Escape");
   ok("a click in the 3D scene opens the card of an object");
+  const view = () => page.locator(".district-label").evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return [e.textContent, r.x, r.y] as const; }));
+  assert.equal(await page.locator("[data-pad]").count(), 0);
+  await page.evaluate(async () => { for (let i = 0; i < 4; i++) { document.querySelector("canvas")!.dispatchEvent(new WheelEvent("wheel", { deltaX: 6, deltaY: 4, clientX: 640, clientY: 400, bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); } });
+  await page.locator("[data-pad] button").click();
+  assert.equal(await page.locator("[data-pad]").count(), 0);
+  const before = await view();
+  await page.mouse.move(640, 330); await page.mouse.down(); await page.mouse.move(800, 330, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(1500);
+  const after = await view(), moves = before.flatMap(([name, x]) => { const same = after.find((a) => a[0] === name); return same ? [same[1] - x] : []; });
+  // Turning moves the near side one way and the far side the other way
+  assert.ok(Math.min(...moves) < -5 && Math.max(...moves) > 5, "one finger turns the camera: " + moves.map(Math.round));
+  ok("two fingers tell a touchpad, then one pressed finger turns the camera");
   const first = await stats(), heapFirst = await heap();
   for (let i = 0; i < 3; i++) { await page.goBack(); await page.waitForSelector("[data-landing]"); await page.goForward(); await page.waitForSelector("[role=toolbar]"); }
   const last = await stats(), heapLast = await heap();

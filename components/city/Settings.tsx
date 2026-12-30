@@ -5,6 +5,7 @@ import { Download, FileUp, RotateCcw, Save, Trash2 } from "lucide-react";
 import { useGame } from "@/lib/game";
 import { LOCALE_NAME, LOCALES, useLocale, useT } from "@/lib/i18n";
 import { download, toCsv } from "@/lib/files";
+import { usePad } from "@/lib/pointer";
 import { useUI, type Light, type Quality, type Season } from "@/lib/ui";
 import { DEFAULT_SEED } from "@/sim/layout";
 import { Button, Dialog, IconButton, Segmented } from "../ui";
@@ -28,7 +29,7 @@ function FrameRate() {
 }
 export function SettingsPanel() {
   const { t, f, locale } = useT();
-  const { quality, light, season, view, webgl, tier, hints, set } = useUI();
+  const { quality, light, season, view, webgl, tier, hints, pointer, set } = useUI(), pad = usePad();
   const g = useGame();
   const setLocale = useLocale((s) => s.setLocale);
   const [name, setName] = useState(""), [city, setCity] = useState(""), [seed, setSeed] = useState(String(DEFAULT_SEED));
@@ -52,7 +53,10 @@ export function SettingsPanel() {
         <Segmented<Quality> label={t("settings.graphics")} value={quality} onChange={(v) => set({ quality: v })} options={(["low", "medium", "high", "auto"] as const).map((v) => ({ value: v, label: t("quality." + v) }))} />
         {quality === "auto" ? <p className="text-xs text-muted">{t("settings.tier", { tier: t("quality." + tier) })}</p> : null}
         {webgl && view === "3d" ? <FrameRate /> : null}
-        {webgl && view === "3d" ? <p className="text-xs text-muted pointer-coarse:hidden">{t("settings.touchpad")}</p> : null}
+                <div className="grid gap-1.5 pointer-coarse:hidden" data-pointer>
+          <Segmented label={t("control.label")} value={pointer} onChange={(v) => set({ pointer: v })} options={(["auto", "mouse", "touchpad"] as const).map((v) => ({ value: v, label: t("control." + v) }))} />
+          <p className="text-xs text-muted">{t(pad ? "settings.touchpad" : "settings.mouse")}</p>
+        </div>
         <Segmented label={t("settings.view")} value={webgl ? view : "2d"} onChange={(v) => set({ view: v })} options={[{ value: "3d", label: t("view.3d") }, { value: "2d", label: t("view.2d") }]} />
         {webgl ? null : <p className="text-xs text-warn">{t("settings.noWebgl")}</p>}
         <Segmented<Light> label={t("light.label")} value={light} onChange={(v) => set({ light: v })} options={(["day", "sunset", "night", "auto"] as const).map((v) => ({ value: v, label: t("light." + v) }))} />
