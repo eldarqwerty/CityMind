@@ -10,7 +10,7 @@ export function Platform() {
   const { t, locale } = useT();
   const [view, setView] = useState<(typeof VIEWS)[number]>("build");
   return (
-    <section id="platform" aria-labelledby="land-platform" className="scroll-mt-4 pt-24 md:pt-32">
+    <section id="platform" aria-labelledby="land-platform" className="scroll-mt-4 overflow-x-clip pt-24 md:pt-32">
       <div className="mx-auto grid max-w-[1400px] gap-10 px-5 md:px-10 lg:grid-cols-[minmax(17rem,24rem)_minmax(0,1fr)] lg:gap-14">
         <div>
           <h2 id="land-platform" className="text-[clamp(1.8rem,3.4vw,2.8rem)] leading-[1.12]">{t("land.platform")}</h2>

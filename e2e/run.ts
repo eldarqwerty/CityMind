@@ -46,7 +46,7 @@ async function pages(browser: Browser) {
       const page = await open(browser, path, { viewport: { width, height: width < 500 ? 844 : 900 }, reducedMotion: "reduce", name });
       await page.waitForSelector(ready);
       await page.waitForTimeout(300);
-      const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (wide > 0) problems.push(`${name}: wider than the screen by ${wide}px`);
       await axe(page, name);
       await page.context().close();
@@ -362,7 +362,7 @@ async function main() {
   mkdirSync(SHOTS, { recursive: true });
   const server = REMOTE ? null : spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(PORT)], { env: { ...process.env, CITYMIND_DB: join(dir, "test.db"), OPENAI_API_KEY: "" }, stdio: "ignore" });
   const proxy = REMOTE && process.env.HTTPS_PROXY;
-  const browser = await chromium.launch({ ...(proxy ? { proxy: { server: proxy } } : {}), executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium", args: ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"], ...(proxy ? { proxy: { server: proxy } } : {}), executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium", args: ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
   const started = Date.now();
   try {
     for (let i = 0; !REMOTE && i < 60; i++) { if (await fetch(url + "/api/health").then((r) => r.ok, () => false)) break; await new Promise((r) => setTimeout(r, 250)); }
