@@ -14,6 +14,7 @@ export function fairPlan({ w, d }: Pick<Rect, "w" | "d">) {
     ship: { x: -hw + 1.0, z: 0.35, turn: 0 },
     chairs: { x: hw - 1.02, z: hd - 2.0, turn: 0 },
     tents: [[-0.95, hd - 0.95, Math.PI / 2], [0.95 + (w > 7 ? 0.05 : -0.05), hd - 0.75, -Math.PI / 2], [-hw + 0.5, hd - 1.9, Math.PI / 2], [-hw + 0.5, hd - 1.25, Math.PI / 2], [-hw + 2.5, -hd + 1.0, 0]].map(([x, z, turn]) => ({ x, z, turn })),
+    lamps: [[-0.56, hd - 0.75], [0.56, hd - 0.75], [-0.56, hd - 2.0], [0.56, hd - 2.0], [-hw + 1.9, -0.25], [-hw + 0.3, -0.35], [hw - 0.3, 0.2], [-hw + 2.4, hd - 0.4]],
     kiosk: { x: -hw + 1.35, z: hd - 0.72, turn: 0 },
   };
 }

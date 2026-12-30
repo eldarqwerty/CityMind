@@ -82,7 +82,7 @@ export function flag({ add, box }: Pen, x: number, z: number, color: number, h =
   box(x + 0.14, y + h - 0.2, z, 0.26, 0.16, 0.01, color, Style.Bare, true); box(x + 0.14, y + h - 0.13, z, 0.265, 0.025, 0.014, WHITE, Style.Bare, 2);
 }
 export function hedge({ box }: Pen, x: number, z: number, sx: number, sz: number, h = 0.11) { box(x, 0, z, sx, h, sz, LEAF, 0, true); box(x, h, z, sx * 0.94, 0.012, sz * 0.8, 0x5c8a48, 0, 2); }
-export function lampPost({ add, box }: Pen, x: number, z: number) { add("cyl", x, 0, z, 0.02, 0.46, 0.02, DARK, { detail: true }); box(x, 0.46, z, 0.12, 0.016, 0.045, DARK, 0, true); box(x, 0.452, z, 0.1, 0.008, 0.035, 0xfff1cf, Style.Bare, 2); }
+export function lampPost({ add, box }: Pen, x: number, z: number) { add("cyl", x, 0, z, 0.02, 0.46, 0.02, DARK, { detail: true }); box(x, 0.46, z, 0.12, 0.016, 0.045, DARK, 0, true); box(x, 0.452, z, 0.1, 0.008, 0.035, 0xfff1cf, Style.Lamp, true); }
 export function ladder({ box }: Pen, x: number, y: number, z: number, h: number) { for (const s of [-1, 1]) box(x + s * 0.026, y, z, 0.008, h, 0.008, STEEL, 0, true); for (let i = 1, n = Math.round(h / 0.07); i < n; i++) box(x, y + i * 0.07, z, 0.05, 0.006, 0.006, STEEL, 0, 2); }
 /** Fence of posts and two rails around a rectangle. gate: x and width of the opening in the front. */
 export function railing({ box }: Pen, x: number, z: number, sx: number, sz: number, color: number, h = 0.16, gate?: [number, number]) {

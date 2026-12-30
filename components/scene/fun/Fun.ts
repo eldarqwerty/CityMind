@@ -32,7 +32,7 @@ export class Fun {
   /** state.x of a model says how much snow stays on it. */
   private set(name: string, geometry: THREE.BufferGeometry | undefined, at: { x: number; y?: number; z: number; turn: number; tint?: THREE.Color; size?: number }[], snow = 1, shadow = true, lit = 0) {
     const b = new Batch(name, geometry ?? new THREE.BufferGeometry(), this.material, at.length);
-    at.forEach((p, i) => b.put(p.x, p.y ?? 0.014, p.z, p.turn, M * (p.size ?? 1), M * (p.size ?? 1), p.tint ?? WHITE, snow, lit));
+    at.forEach((p) => b.put(p.x, p.y ?? 0.014, p.z, p.turn, M * (p.size ?? 1), M * (p.size ?? 1), p.tint ?? WHITE, snow, lit));
     b.mesh.count = b.n; b.n = 0;
     b.mesh.castShadow = shadow; b.mesh.receiveShadow = true; b.mesh.frustumCulled = true; b.mesh.computeBoundingSphere();
     this.meshes.push(b); this.group.add(b.mesh);
@@ -46,16 +46,16 @@ export class Fun {
       const track = trackOf(plan.coaster), rails = trackGeometry(track);
       this.own.push(rails);
       const k = 1 / M, scaled = rails.scale(k, k, k);
-      this.set("fair_track", scaled, [at({ x: 0, z: 0 }, { y: 0, tint: c(0xd84a3a) })], 0.25);
-      this.set("fair_stand", this.models.fun_wheel_stand, [at(plan.wheel, { tint: c(0xf4f6f8) })]); this.set("fair_gate", this.models.fun_gate, [at(plan.gate, { tint: c(0xc8453b) })]);
-      this.set("fair_ship_stand", this.models.fun_ship_stand, [at(plan.ship, { tint: c(0x2f78c4) })]); this.set("fair_chairs_stand", this.models.fun_chairs_stand, [at(plan.chairs, { tint: c(0x8f5fb8) })]);
+      this.set("fair_track", scaled, [at({ x: 0, z: 0 }, { y: 0, tint: c(0xd84a3a) })], 0.25, true, 0.3);
+      this.set("fair_stand", this.models.fun_wheel_stand, [at(plan.wheel, { tint: c(0xf4f6f8) })], 1, true, 0.12); this.set("fair_gate", this.models.fun_gate, [at(plan.gate, { tint: c(0xc8453b) })]);
+      this.set("fair_ship_stand", this.models.fun_ship_stand, [at(plan.ship, { tint: c(0x2f78c4) })], 1, true, 0.25); this.set("fair_chairs_stand", this.models.fun_chairs_stand, [at(plan.chairs, { tint: c(0x8f5fb8) })]);
       this.set("fair_tents", this.models.fun_tent, plan.tents.map((p, i) => at(p, { tint: ROOFS[i % 4] })));
       const moving = (b: Batch, wide = 1.5) => { b.mesh.boundingSphere!.radius += wide; b.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); return b; };
       this.fair = {
         r: fair, x, z, plan, track, ways: fairWays(fair),
         wheel: moving(this.set("fair_wheel", this.models.fun_wheel, [at(plan.wheel, { y: 15.6 * M + 0.014, tint: c(0xdfe6ee) })], 0.15)), cabins: moving(this.set("fair_cabins", this.models.fun_cabin, many(12, CABINS), 0.7, false), 6),
-        carousel: moving(this.set("fair_carousel", this.models.fun_carousel, [at(plan.carousel, { tint: c(0xd84a3a) })])), horses: moving(this.set("fair_horses", this.models.fun_horse, many(20, HORSE), 0, false), 6),
-        ship: moving(this.set("fair_ship", this.models.fun_ship, [at(plan.ship, { y: 9.2 * M, tint: c(0xd84a3a) })], 0.2)), chairs: moving(this.set("fair_chairs", this.models.fun_chairs, [at(plan.chairs, { tint: c(0xf2b52e) })], 1)),
+        carousel: moving(this.set("fair_carousel", this.models.fun_carousel, [at(plan.carousel, { tint: c(0xd84a3a) })], 1, true, 0.3)), horses: moving(this.set("fair_horses", this.models.fun_horse, many(20, HORSE), 0, false, 0.35), 6),
+        ship: moving(this.set("fair_ship", this.models.fun_ship, [at(plan.ship, { y: 9.2 * M, tint: c(0xd84a3a) })], 0.2, true, 0.3)), chairs: moving(this.set("fair_chairs", this.models.fun_chairs, [at(plan.chairs, { tint: c(0xf2b52e) })], 1, true, 0.25)),
         cars: moving(this.set("fair_cars", this.models.fun_car, many(CARS, [c(0x2f78c4), c(0xf2b52e)]), 0, false), 8),
       };
     }
@@ -107,7 +107,7 @@ export class Fun {
       frameAt(f.track, s0 - i * 2.42 * M, m1).scale(ONE); e.setFromMatrixPosition(m1); m1.setPosition(e.x + x, e.y, e.z + z); turn(f.cars, i, m1);
       for (const s of [-1, 1]) if (hash01(i, s, Math.floor(time / f.track.period), 307) < 0.85) seat(m1, s * 0.36, 0.6, -0.36, 0, 2400 + i * 2 + (s > 0 ? 1 : 0));
     }
-    if (v.night > 0.03) for (const [lx, lz, size, power2] of [[p.carousel.x, p.carousel.z, 2.6, 0.75], [p.chairs.x, p.chairs.z, 2.2, 0.5], [p.wheel.x, p.wheel.z + 0.3, 2.8, 0.55], [p.ship.x, p.ship.z, 2, 0.45], [0, p.hd - 0.7, 2.2, 0.6], [p.kiosk.x, p.kiosk.z, 1.3, 0.5]]) v.light(x + lx, z + lz, size, power2);
+    if (v.night > 0.03) for (const [lx, lz, size, power2] of [[p.carousel.x, p.carousel.z, 2.6, 0.75], [p.chairs.x, p.chairs.z, 2.2, 0.5], [p.wheel.x, p.wheel.z + 0.3, 2.8, 0.55], [p.ship.x, p.ship.z, 2, 0.45], [0, p.hd - 0.7, 2.2, 0.6], [p.kiosk.x, p.kiosk.z, 1.3, 0.5], [p.coaster.x0 + 1.5, p.coaster.z1 + 0.3, 2.2, 0.5], ...p.lamps.map(([a, b]) => [a, b, 1.5, 0.5])]) v.light(x + lx, z + lz, size, power2);
     if (!near) return;
     f.ways.forEach((w, k) => this.stroll(w, k ? 11 : 18, 3000 + k * 40, time, x, z, v));
     p.tents.forEach((q, i) => this.vendor(q, x, z, 3200 + i * 4, time, v, 0.35, 0.12, 1.95));

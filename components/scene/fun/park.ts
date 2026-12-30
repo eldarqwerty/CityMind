@@ -22,7 +22,7 @@ export function fairParts(pen: Pen, r: Rect) {
   for (let i = 0; i < 3; i++) box(sx + 0.72 + i * 0.05, 0, sz, 0.05, 0.12 - i * 0.04, 0.22, 0xb9b2a4, 0, true); for (let i = 0; i < 3; i++) box(sx + 0.35 - i * 0.02, 0.08, sz + 0.2 + i * 0.07, 0.9, 0.008, 0.008, 0xc9ced2, 0, true);
   iceCream(pen, p.kiosk.x, p.kiosk.z); if (r.w > 6) { slides(pen, -hw + 1.0, hd - 2.25); } if (r.d > 7) swings(pen, p.chairs.x, 0.08);
   for (const [x, z] of [[0.42, hd - 1.2], [-0.42, hd - 1.8], [-0.98, p.carousel.z - 0.4], [0.95, p.carousel.z + 0.4]]) { bench(pen, x, z, Math.abs(x) < 0.5 ? "z" : "x"); }
-  for (const [x, z] of [[-0.56, hd - 0.75], [0.56, hd - 0.75], [-0.56, hd - 2.0], [0.56, hd - 2.0], [-hw + 1.9, -0.25], [-hw + 0.3, -0.35], [hw - 0.3, 0.2], [-hw + 2.4, hd - 0.4]]) lampPost(pen, x, z);
+  for (const [x, z] of p.lamps) lampPost(pen, x, z);
   for (const [x, z] of [[-1.2, p.carousel.z + 0.6], [1.2, p.carousel.z - 0.5], [-0.62, hd - 1.45], [0.62, hd - 1.5]]) { add("cyl", x, 0.012, z, 0.34, 0.03, 0.34, 0xb9b2a4); for (let i = 0; i < 9; i++) { const a = i * 2.4, q = 0.03 + 0.012 * i; add("dome", x + Math.cos(a) * q, 0.04, z + Math.sin(a) * q, 0.07, 0.07, 0.07, [0xd8647a, 0xe8c25a, 0x8f6fb8, 0xf4f4f0][i % 4], { detail: true }); } }
   for (const [x, z, s] of [[hw - 0.35, hd - 0.4, 0.7], [-hw + 0.36, hd - 0.36, 0.6], [hw - 1.9, hd - 0.42, 0.6], [-hw + 0.35, -hd + 0.36, 0.7], [-hw + 2.75, -hd + 0.3, 0.6], [hw - 0.34, hd - 3.2, 0.6]]) tree(x, z, s);
   // Trees on the lawns between the rides, away from paths and rails

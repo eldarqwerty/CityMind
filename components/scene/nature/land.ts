@@ -153,7 +153,7 @@ export function plateMaterial(map: THREE.Texture, cover: THREE.Texture, plots = 
         if (uSnow > 0.0) {
           float n = 0.5 * fbm(vGround * 0.35, 0.35) + 0.5 * fbm(vGround * 2.1 + 5.0, 2.1), l = snowOn(1.0, n);
           // Streets are cleared: grey slush at the sides, thin patches on the pavement
-          if (cover < 0.4) { float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); l *= lum > 0.3 ? 0.85 * smoothstep(0.4, 0.68, n + 0.2) : 0.3 * smoothstep(0.46, 0.7, 0.5 * n + 0.5 * fbm(vGround * vec2(5.0, 5.0), 5.0)); }
+          if (cover < 0.4) { float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); l *= lum > 0.3 ? 0.85 * smoothstep(0.4, 0.68, n + 0.2) : 0.26 * smoothstep(0.5, 0.6, 0.45 * n + 0.55 * fbm(vGround * 6.0, 6.0)); }
           diffuseColor.rgb = mix(diffuseColor.rgb, snowTone(0.5 * n + 0.5 * grain) * (cover < 0.4 ? 0.9 : 1.0), l); gRipple *= 1.0 - 0.8 * l;
         }
       }`)

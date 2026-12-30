@@ -15,7 +15,7 @@ export interface SceneBuilding {
 }
 export type Geo = "box" | "prism" | "cyl" | "cool" | "dome" | "cone" | "hip" | "tree" | "spruce";
 /** Surfaces drawn by the shader. Bare: the same as plain, but no snow stays on it. */
-export const enum Style { Bare = -1, Plain, Residential, Glass, Bands, Industrial, Scaffold, Ribs, Roller, Shop, Paving }
+export const enum Style { Bare = -1, Plain, Residential, Glass, Bands, Industrial, Scaffold, Ribs, Roller, Shop, Paving, Lamp }
 /** true: drawn near the camera, 2: only close to it. */
 export type Detail = boolean | 2;
 export interface Part {

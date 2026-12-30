@@ -74,7 +74,8 @@ const FACADE = /* glsl */ `
 #include <color_fragment>
 {
   float style = vFx.x, side = step(abs(vFace.y), 0.5), px = pixel(vWorld.xz + vWorld.y);
-  bool bare = style < -0.5;
+  bool bare = style < -0.5 || style > 9.5;
+  if (style > 9.5) gGlow = diffuseColor.rgb * (0.06 + 2.6 * uNight);
   vec2 q = vec2(abs(vFace.x) > 0.5 ? vLocal.z : vLocal.x, vLocal.y);
   // Direction of the view in the plane of the wall: across, up, into the wall
   vec3 into = vec3(abs(vFace.x) > 0.5 ? vRay.z : vRay.x, vRay.y, max(0.08, abs(abs(vFace.x) > 0.5 ? vRay.x : vRay.z)));
@@ -175,7 +176,7 @@ const FACADE = /* glsl */ `
       warm = mix(warm, vec3(0.95, 0.76, 0.52), far);
       gGlow = warm * lit * gGlass * (0.5 + 0.5 * uNight) * mix((0.55 + 0.75 * h21(id * 1.7 + vFx.y)) * mix(1.0, 0.55 + 0.5 * u.y, near) * mix(vec3(1.0), 0.5 + cloth, drawn), vec3(0.85), far) * (hall ? uNight * 1.1 + 0.04 : 1.0);
     }
-  } else if (style > 8.5 && side < 0.5 && near > 0.0) {
+  } else if (style > 8.5 && !bare && side < 0.5 && near > 0.0) {
     // Paving stones
     vec2 b = vWorld.xz / 0.09, v = fwidth(b); b.x += 0.5 * mod(floor(b.y), 2.0); vec2 e = fract(b);
     diffuseColor.rgb *= mix(1.0, (0.9 + 0.2 * h21(floor(b))) * (0.72 + 0.28 * band(e.x, 0.05, 0.95, v.x) * band(e.y, 0.05, 0.95, v.y)), near * (1.0 - smoothstep(0.2, 0.6, max(v.x, v.y))));
