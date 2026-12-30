@@ -1,24 +1,56 @@
-# CityMind 2.0
+# CityMind
 
 [![checks](https://github.com/eldarqwerty/CityMind/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/eldarqwerty/CityMind/actions/workflows/checks.yml)
 
-Учебный симулятор города: трёхмерная карта, помесячная экономика и совет из нескольких агентов на LangGraph. Игрок становится мэром на четыре года, даёт три обещания и идёт на выборы. Результат попадает в таблицу, только если сервер повторил все ходы и получил тот же город.
+**Run a 3D city for four years, keep three promises and face an election.** Every decision moves the budget, jobs, air, traffic and mood, and a council of AI agents argues about your next move.
 
-**Сайт:** https://citymind-omega.vercel.app/
+**[Play it in the browser](https://citymind-omega.vercel.app/)** · [Русская версия](README.ru.md)
 
-![Камера обходит город по кругу](docs/screenshots/turn.webp)
+![The camera circles the city](docs/screenshots/turn.webp)
 
-![Магазины и заправка днём, автомойка и бургерная ночью](docs/screenshots/shops.webp)
+No account is needed. The interface is in English, Russian and Kazakh.
 
-![Срок мэра: опрос, обещания и просьбы жителей](docs/screenshots/mayor.webp)
+## What you can do
 
-**Стек:** Next.js 16, React 19, TypeScript, Three.js, LangGraph, PostgreSQL (Supabase), Zod, Vitest, Playwright, Blender, Figma.
+- **Be the mayor.** Pick three promises, answer residents' requests and watch the poll. In the 48th month the city votes.
+- **Build.** Place homes, schools, clinics, roads and shops, upgrade them or tear them down. Buy land outside the city for oil, ore, stone or a farm.
+- **Set the policy.** Change taxes, service funding and 20 city programmes, then check the result on 11 heat maps.
+- **Ask the council.** Five advisors study the numbers, a reviewer attacks their conclusions, and nothing changes until you approve.
+- **Compare futures.** Put up to five strategies side by side for 1 to 20 years. Your real city stays untouched.
+- **Share the result.** Send a read-only link to your city or enter the table of best mayors.
 
-Novaterra — вымышленный город. Коэффициенты модели подобраны автором и не откалиброваны по статистике.
+![The city in daylight with districts, a river and bridges](docs/screenshots/city-en.webp)
 
-## Запуск
+| The council at work | Scenario lab |
+|---|---|
+| ![Graph of five advisors, a reviewer and the approval step](docs/screenshots/council-en.webp) | ![Five strategies compared over ten years](docs/screenshots/scenarios-en.webp) |
 
-Нужен Node.js 24. Ключи и внешние сервисы не требуются.
+![Shops and a petrol station by day, a car wash and a burger place at night](docs/screenshots/shops.webp)
+
+## How it works
+
+```mermaid
+flowchart LR
+  UI[Interface and 3D scene] -->|command| L[Local step of the model]
+  UI -->|same command + city version| API[City API]
+  API --> R[Same model on the server]
+  R --> DB[(Storage)]
+  UI -->|question| G[LangGraph council]
+  G -->|works on a copy| R
+  G -->|waits for your approval| UI
+```
+
+- **One model everywhere.** The browser, the server, the lab and the council call the same pure function, so a forecast matches what happens after you apply the plan.
+- **The score can't be typed in.** To enter the table, the server replays every move from the first month and compares the final city. An edited score or log is rejected.
+- **Same choices, same city.** Randomness comes from a seed and the month number.
+- **The AI has no write access.** A language model can only explain. Numbers and commands come from the model of the city, and the council works without any AI key.
+- **A living street view.** Buildings, streets, cars, people, animals and an amusement park are drawn with Three.js. The moving models were made with Blender scripts in [`assets/blender`](assets/blender).
+
+**Stack:** Next.js 16, React 19, TypeScript, Three.js, LangGraph, PostgreSQL (Supabase), Zod, Vitest, Playwright, Blender.
+
+## Run it locally
+
+You need Node.js 24. No keys or external services are required.
 
 ```sh
 npm ci
@@ -26,58 +58,29 @@ npm run build
 npm start
 ```
 
-Откройте http://localhost:3000. Другой порт задаёт `npm start -- -p 3100`. Для разработки используйте `npm run dev`. Данные лежат в файле `citymind.db`, путь меняет переменная `CITYMIND_DB`.
+Open http://localhost:3000. For development use `npm run dev`. Optional services (a language model, Supabase, Turso, Vercel Blob) are listed in [.env.example](.env.example).
 
-## Что есть в приложении
+## Tests
 
-| Адрес | Содержание |
+| Command | What it checks |
 |---|---|
-| `/` | Первый экран с живым 3D-городом, интерактивный прогноз налога, сравнение стратегий, пятилетняя демонстрация |
-| `/city` | Командный центр: 3D и 2D-карта, строительство, дороги, улучшение и снос, бюджет, налоги, 20 программ, 11 тепловых слоёв, события, сохранения |
-| `/city`, раздел «Мэр» | Срок, выборы, просьбы жителей, подсказки «что улучшить», ссылка на город. Можно играть и без выборов |
-| `/city`, раздел «Стройка» | Десять участков вокруг города: купить землю, добывать нефть, руду и камень, держать ферму или построить там что-то другое. Цена сырья меняется, добыча загрязняет воздух |
-| `/mayors` | Таблица лучших мэров |
-| `/s/…` | Чужой город по ссылке: осмотреть можно, изменить нельзя |
-| `/council` | Граф совета в реальном времени, отчёты пяти советников и критика, утверждение, изменение или отказ |
-| `/scenarios` | До пяти стратегий и базовый сценарий на 1, 3, 5, 10 и 20 лет, свои стратегии, анализ чувствительности, экспорт CSV |
-| `/kazakhstan` | Экспериментальная карта Казахстана, импорт CSV, JSON и GeoJSON с обязательным источником |
-| `/methodology` | Уравнения с текущими коэффициентами, допущения, проверка прогнозов, результаты сравнения советников |
-| `/classic` | Первая версия приложения со своими сохранениями |
+| `npm test` | The model, elections, map, API, result replay, concurrent writes, the council graph |
+| `npm run e2e` | The built app in Chromium: 32 page and width combinations with accessibility checks, a full mayor's term, the council, 3D |
+| `npm run test:db` | Database migrations and access rules on PostgreSQL 16 |
+| `npm run typecheck`, `npm run lint` | Types and code rules |
 
-Интерфейс доступен на английском, русском и казахском. Без WebGL открывается 2D-карта с теми же действиями.
+GitHub Actions runs them on every change to `main`.
 
-| Совет | Сценарии |
-|---|---|
-| ![Граф совета](docs/screenshots/council-1440.webp) | ![Сравнение сценариев](docs/screenshots/scenarios-1440.webp) |
+## Good to know
 
-Остальные снимки, включая 390 и 768 px, лежат в [docs/screenshots](docs/screenshots).
+- Novaterra is a fictional city. The author chose the model's coefficients, and they are not calibrated on real statistics.
+- The [Kazakhstan map](https://citymind-omega.vercel.app/kazakhstan) is experimental. It shows no figures until you import data with a source.
+- The frame rate has not been measured on a range of real devices. Quality drops automatically if frames are slow, and without WebGL the game opens a 2D map.
 
-## Необязательные сервисы
+## Documentation
 
-Все переменные перечислены в [.env.example](.env.example).
+In Russian: [architecture](ARCHITECTURE.md) · [how the model works](LEARNING.md) · [progress and evidence](PROGRESS.md) · [release and rollback](PROJECT_HANDOFF.md) · [roadmap](ROADMAP.md)
 
-| Сервис | Переменные | Что меняется |
-|---|---|---|
-| Языковая модель | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `LLM_DAILY_LIMIT` | Агенты пишут анализ текстом. Числа и команды по-прежнему считает модель города. При ошибке работает локальный режим |
-| Supabase | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Вход и облачное сохранение. Сначала примените [миграции](supabase/migrations) |
-| Turso | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Постоянное хранилище гостевых городов |
-| Vercel Blob | `BLOB_READ_WRITE_TOKEN` | То же самое на Vercel. При двух хранилищах приоритет у Turso |
+## Author
 
-На Vercel без постоянного хранилища API отвечает 503, а город живёт только в браузере. Ключ модели не должен получать префикс `NEXT_PUBLIC_`.
-
-## Проверки
-
-| Команда | Что проверяет |
-|---|---|
-| `npm test` | Модель, выборы, карту, размещение, API, проверку результата повтором, конкурентные записи, граф совета, импорт данных |
-| `npm run test:v1` | Первую версию модели, API и графа |
-| `npm run test:db` | Миграцию и RLS на временном локальном PostgreSQL 16 |
-| `npm run e2e` | Готовую сборку в Chromium: 32 сочетания страницы и ширины с axe, строительство, полный срок мэра с таблицей и ссылкой, совет, 3D, классическую версию |
-| `npm run typecheck`, `npm run lint` | Типы и правила кода |
-| `npm run experiment` | Повторяет сравнение советников и обновляет [результаты](research/results.json) |
-
-Для `e2e` нужен Chromium, путь задаёт `CHROMIUM_PATH`. Сервер и временная база запускаются сами. Все эти проверки, кроме `experiment`, GitHub Actions повторяет при каждом изменении `main` и `citymind-v2`.
-
-## Документы
-
-[Состояние и доказательства](PROGRESS.md) · [Следующая задача](NEXT_TASK.md) · [Архитектура](ARCHITECTURE.md) · [Как это работает](LEARNING.md) · [Публикация и откат](PROJECT_HANDOFF.md) · [Фазы](ROADMAP.md) · [Исходное ТЗ](docs/CITYMIND_2_ORIGINAL.txt) · [Документы v1](docs/v1)
+Eldar Kenzhebayev: [GitHub](https://github.com/eldarqwerty), [Telegram](https://t.me/diedfromsymphony). Built with the help of AI assistants.

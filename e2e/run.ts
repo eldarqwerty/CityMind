@@ -345,7 +345,10 @@ async function main() {
   const started = Date.now();
   try {
     for (let i = 0; !REMOTE && i < 60; i++) { if (await fetch(url + "/api/health").then((r) => r.ok, () => false)) break; await new Promise((r) => setTimeout(r, 250)); }
-    await Promise.all(chosen.map((g) => GROUPS[g](browser).catch((e: Error) => { problems.push(`${g}: ${e.message.split("\n").slice(0, 4).join(" ")}`); })));
+    const run = (g: keyof typeof GROUPS) => GROUPS[g](browser).catch((e: Error) => { problems.push(`${g}: ${e.message.split("\n").slice(0, 4).join(" ")}`); });
+    // 3D without a GPU takes the whole processor, so this group runs after the others
+    await Promise.all(chosen.filter((g) => g !== "scene").map(run));
+    if (chosen.includes("scene")) await run("scene");
   } finally { await browser.close(); server?.kill(); rmSync(dir, { recursive: true, force: true }); }
   writeFileSync(SHOTS + "/e2e.json", JSON.stringify({ done, problems, measured }, null, 2));
   for (const p of problems) console.log("  FAIL " + p);
