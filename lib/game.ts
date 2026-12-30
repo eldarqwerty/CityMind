@@ -113,7 +113,10 @@ export const useGame = create<Game>()((set, get) => {
       if (away(e)) { retry++; set({ status: "offline" }); mirror(); schedule(Math.min(60_000, 3000 * 2 ** retry)); }
       else {
         const conflict = e instanceof ApiError && e.status === 409;
-        try { adopt(await api<{ version: number; state: CityState }>("city"), { speed: 0 }); get().toast("bad", conflict ? "toast.conflict" : "toast.rejected"); } catch { set({ status: "offline" }); }
+        try {
+          const r = await api<{ version: number; state: CityState }>("city");
+          if (r.version < get().version) { queue = []; forked = true; set({ version: r.version, status: "saving" }); mirror(); setTimeout(() => schedule(0)); return; }
+          adopt(r, { speed: 0 }); get().toast("bad", conflict ? "toast.conflict" : "toast.rejected"); } catch { set({ status: "offline" }); }
       }
     } finally {
       sending = false; inFlight = 0;
@@ -137,7 +140,8 @@ export const useGame = create<Game>()((set, get) => {
         const r = await api<{ version: number; state: CityState; ai: boolean }>("city");
         set({ ai: r.ai });
         // A copy of an earlier version of the game is brought to the current format
-        if (local?.forked) { forked = true; set({ state: parseState(local.state), version: r.version, status: "saving" }); schedule(0); return; }
+        // Versions only grow. A server that is behind has lost the city, so the copy of this browser goes there again
+        if (local && (local.forked || r.version < local.version)) { forked = true; set({ state: parseState(local.state), version: r.version, status: "saving" }); schedule(0); return; }
         // Commands made offline are replayed when nobody changed the city in between
         if (local?.queue?.length && local.version === r.version && local.state.seed === r.state.seed) {
           queue = local.queue;

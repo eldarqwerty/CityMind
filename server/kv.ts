@@ -71,13 +71,33 @@ export function sqlKV(url: string, authToken?: string): KV {
   };
 }
 
+/** Supabase through three database functions. The publishable key only reaches the interface, the secret opens the space of this deployment. */
+export function supabaseKV(url: string, key: string, secret: string, fetcher: typeof fetch = fetch): KV {
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const r = await fetcher(`${url}/rest/v1/rpc/${name}`, {
+      method: "POST", headers: { apikey: key, "Content-Type": "application/json" }, body: JSON.stringify({ secret, ...args }), cache: "no-store", signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) throw new StorageUnavailable(`${name} ${r.status}`);
+    return r.status === 204 ? null : r.json();
+  };
+  return {
+    async read(item) { const [row] = await call("kv_read", { item }); return row ? { value: JSON.parse(row.value), tag: String(row.rev) } : null; },
+    write: (item, value, tag) => call("kv_write", { item, content: JSON.stringify(value), expected: tag === null ? null : Number(tag) }),
+    async remove(item) { await call("kv_remove", { item }); },
+  };
+}
+
+/** Name of the storage that the settings choose: Turso, then Supabase, then private Blob, then a local file. */
+export const storageKind = (e: Record<string, string | undefined> = process.env) =>
+  e.TURSO_DATABASE_URL ? "turso" : e.CITYMIND_KV_SECRET && e.NEXT_PUBLIC_SUPABASE_URL && e.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ? "supabase" : e.BLOB_READ_WRITE_TOKEN ? "blob" : e.VERCEL ? "none" : "file";
 let kv: KV | undefined;
-/** The same precedence as in the first version: Turso, then private Blob, then a local file. */
 export function openKV(env: NodeJS.ProcessEnv = process.env): KV {
   if (kv) return kv;
-  if (env.TURSO_DATABASE_URL) kv = sqlKV(env.TURSO_DATABASE_URL, env.TURSO_AUTH_TOKEN);
-  else if (env.BLOB_READ_WRITE_TOKEN) kv = blobKV(env.BLOB_READ_WRITE_TOKEN);
-  else if (env.VERCEL) throw new StorageUnavailable();
+  const kind = storageKind(env);
+  if (kind === "none") throw new StorageUnavailable();
+  if (kind === "turso") kv = sqlKV(env.TURSO_DATABASE_URL!, env.TURSO_AUTH_TOKEN);
+  else if (kind === "supabase") kv = supabaseKV(env.NEXT_PUBLIC_SUPABASE_URL!, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, env.CITYMIND_KV_SECRET!);
+  else if (kind === "blob") kv = blobKV(env.BLOB_READ_WRITE_TOKEN!);
   else kv = sqlKV("file:" + (env.CITYMIND_DB ?? "citymind.db"));
   return kv;
 }

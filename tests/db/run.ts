@@ -84,6 +84,25 @@ it("stores reports and snapshots for the owner only", () => {
 });
 it("removes everything with the account", () => { ok(`delete from auth.users where id = '${A}';`); assert.equal(ok(`select (select count(*) from cities where user_id = '${A}') + (select count(*) from buildings where user_id = '${A}') + (select count(*) from ai_reports);`), "0"); });
 
+const S = "s".repeat(64), P = "p".repeat(64), kv = (sql: string) => as(null, sql);
+it("keeps the storage of the site behind a secret", () => {
+  ok(`insert into private.kv_spaces values ('live', sha256('${S}')), ('test', sha256('${P}'));`);
+  assert.equal(ok(kv(`select kv_write('${S}', 'a', '{"b":1,"a":2}');`)), "t");
+  assert.equal(ok(kv(`select kv_write('${S}', 'a', '{}');`)), "f");
+  assert.equal(ok(kv(`select rev, value from kv_read('${S}', 'a');`)), '1|{"b":1,"a":2}');
+  assert.equal(ok(kv(`select kv_write('${S}', 'a', '3', 1);`)), "t");
+  assert.equal(ok(kv(`select kv_write('${S}', 'a', '4', 1);`)), "f");
+  assert.equal(ok(kv(`select rev, value from kv_read('${S}', 'a');`)), "2|3");
+  assert.equal(ok(kv(`select count(*) from kv_read('${P}', 'a');`)), "0");
+  ok(kv(`select kv_remove('${P}', 'a');`));
+  assert.equal(ok(kv(`select count(*) from kv_read('${S}', 'a');`)), "1");
+  for (const wrong of ["'wrong'", "''", "null"]) for (const f of [`* from kv_read(${wrong}, 'a')`, `kv_write(${wrong}, 'a', '1')`, `kv_remove(${wrong}, 'a')`]) fails(kv(`select ${f};`), /Not allowed/);
+  for (const u of [null, B]) for (const t of ["kv", "kv_spaces"]) fails(as(u, `select * from private.${t};`), /permission denied/);
+  fails(as(B, `select * from kv_read('${S}', 'a');`), /permission denied/);
+  ok(kv(`select kv_remove('${S}', 'a');`));
+  assert.equal(ok(kv(`select count(*) from kv_read('${S}', 'a');`)), "0");
+});
+
 let failed = 0;
 try {
   run("initdb", ["-D", data, "-U", "postgres", "-A", "trust", "--no-sync"]);

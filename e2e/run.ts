@@ -99,6 +99,14 @@ async function city(browser: Browser) {
   await page.waitForSelector("[role=toolbar]");
   assert.equal(await month(), "Jan 2029");
   ok("the city is the same after a reload");
+  // Without the cookie the server knows nothing about this player and offers a new city
+  await page.waitForTimeout(1500); await page.context().clearCookies({ name: "cm_sid" });
+  const kept = await month();
+  await page.reload(); await page.waitForSelector("[role=toolbar]"); await page.waitForTimeout(1500);
+  assert.equal(await month(), kept);
+  await page.reload(); await page.waitForSelector("[role=toolbar]"); await page.waitForTimeout(800);
+  assert.equal(await month(), kept);
+  ok("the browser gives the city back to a server that has lost it");
   const save = await page.evaluate(async () => (await (await fetch("/api/v2/city")).json()) as object);
   assert.ok(JSON.stringify(save).includes('"level":2'));
   // A second building is ordered and demolished again
@@ -267,10 +275,15 @@ async function scene(browser: Browser) {
   await page.keyboard.press("Escape");
   ok("a click in the 3D scene opens the card of an object");
   const first = await stats(), heapFirst = await heap();
-  for (let i = 0; i < 3; i++) { await page.goBack(); await page.waitForSelector("[data-landing]"); await page.goForward(); await page.waitForSelector("[role=toolbar]"); }
+  const rounds = async () => { for (let i = 0; i < 3; i++) { await page.goBack(); await page.waitForSelector("[data-landing]"); await page.goForward(); await page.waitForSelector("[role=toolbar]"); } };
+  await rounds();
+  const middle = await stats();
+  await rounds();
   const last = await stats(), heapLast = await heap();
   measured.scene = { note: "software rendering without a GPU, frame time does not describe a real device", first, last, heapMB: [heapFirst, heapLast] };
-  assert.ok(last.geometries <= first.geometries + 6 && last.textures <= first.textures + 2, `GPU objects grow: ${JSON.stringify([first, last])}`);
+  // Things that come into view for the first time add a few objects once, a leak adds them in every round
+  const grows = (a: typeof first, b: typeof first) => b.geometries > a.geometries + 6 || b.textures > a.textures + 2;
+  assert.ok(!(grows(first, middle) && grows(middle, last)), `GPU objects grow: ${JSON.stringify([first, middle, last])}`);
   assert.ok(heapLast < heapFirst + 25, `memory grows: ${heapFirst} to ${heapLast} MB`);
   assert.ok(first.calls < 400 && first.triangles < 1_500_000);
   ok(`GPU objects and memory stay stable after navigation (${heapFirst} to ${heapLast} MB)`);

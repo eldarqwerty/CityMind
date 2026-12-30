@@ -33,7 +33,7 @@ export function handle(fn: (req: Request) => Promise<Response>) {
     try { return await fn(req); } catch (e) {
       if (e instanceof Refusal) return json({ error: e.code }, e.status);
       if (e instanceof z.ZodError) return json({ error: "invalid" }, 400);
-      if (e instanceof StorageUnavailable) return json({ error: "storage" }, 503);
+      if (e instanceof StorageUnavailable) { console.error("CityMind storage", e.message); return json({ error: "storage" }, 503); }
       // Names and codes only: messages may contain addresses or tokens
       console.error("CityMind API", (e as Error)?.name, (e as { code?: string })?.code ?? "");
       return json({ error: "server" }, 500);

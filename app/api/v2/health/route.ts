@@ -1,6 +1,6 @@
 import { json } from "@/server/http";
+import { storageKind } from "@/server/kv";
 export const dynamic = "force-dynamic";
 export function GET() {
-  const e = process.env;
-  return json({ ok: true, schema: 2, storage: e.TURSO_DATABASE_URL ? "turso" : e.BLOB_READ_WRITE_TOKEN ? "blob" : e.VERCEL ? "none" : "file", ai: !!e.OPENAI_API_KEY });
+  return json({ ok: true, schema: 2, storage: storageKind(), ai: !!process.env.OPENAI_API_KEY });
 }
