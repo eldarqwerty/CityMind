@@ -7,8 +7,9 @@ import { cn, Logo } from "./ui";
 export const PAGES = ["city", "council", "scenarios", "mayors", "kazakhstan", "methodology"] as const;
 export function PageHeader({ current, overlay }: { current?: (typeof PAGES)[number]; overlay?: boolean }) {
   const { t } = useT();
+  // Over the front page the empty parts of the header let the pointer through to the city, its links must not
   return (
-    <header className={cn("top-0 z-30 w-full", overlay ? "absolute" : "sticky border-b bg-[#090d14]/94 backdrop-blur-xl")}>
+    <header className={cn("top-0 z-30 w-full", overlay ? "absolute [&>*>*]:pointer-events-auto" : "sticky border-b bg-[#090d14]/94 backdrop-blur-xl")}>
       <div className={cn("mx-auto flex min-h-[52px] items-center gap-x-6 px-4 max-md:flex-wrap", overlay && "max-w-[1400px] md:min-h-[72px] md:px-8")}>
         <Link href="/" className="flex items-center gap-2 text-[15px] font-semibold"><Logo />CityMind</Link>
         <nav aria-label={t("ui.pages")} className="scroll flex gap-1 [scrollbar-width:none] max-md:order-last max-md:-mx-1 max-md:w-full max-md:pb-1.5">

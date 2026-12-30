@@ -52,6 +52,13 @@ async function pages(browser: Browser) {
       await page.context().close();
     }
   }));
+  // Clicks reach the links although the front page lets the pointer through to the city
+  const front = await open(browser, "/", { name: "header" });
+  await front.waitForSelector("[data-landing] h1");
+  await front.getByRole("banner").getByRole("link", { name: "Methodology" }).click();
+  await front.waitForURL("**/methodology");
+  await front.context().close();
+  ok("the links of the front page header answer clicks");
   ok(`${PAGES.length * 4} combinations of page and width: no overflow, axe`);
 }
 /** A new city asks how to play. */

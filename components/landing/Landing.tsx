@@ -77,7 +77,7 @@ export function Landing() {
           <Button tone="primary" className="pointer-events-auto mt-8 min-h-12 px-7 text-[15px]" onClick={launch}>{t("land.launch")}<ArrowRight size={18} /></Button>
         </section>
       </main>
-      <footer className="pointer-events-auto border-t bg-bg"><div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-6 gap-y-3 px-5 py-6 text-[13px] text-soft md:px-10"><span className="flex items-center gap-2 font-medium text-ink"><Logo size={18} />CityMind 2.0</span><span className="mr-auto">{t("land.note")}</span><Link href="/classic" className="hover:text-ink">{t("page.classic")}</Link><a href="https://github.com/eldarqwerty/CityMind" className="hover:text-ink">GitHub</a></div></footer>
+      <footer className="pointer-events-auto border-t bg-bg"><div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-6 gap-y-3 px-5 py-6 text-[13px] text-soft md:px-10"><span className="flex items-center gap-2 font-medium text-ink"><Logo size={18} />CityMind 2.0</span><span className="mr-auto">{t("land.note")}</span><a href="https://github.com/eldarqwerty/CityMind" className="hover:text-ink">GitHub</a></div></footer>
     </div>
   );
 }
