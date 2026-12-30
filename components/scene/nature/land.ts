@@ -196,6 +196,7 @@ export function boatAt(layout: Layout, i: number, time: number) {
 }
 
 /** River: banks, moving ripples, sky, sun, wakes of boats and the lights of the city at night. */
+/** For each boat: x of the bow, how much of it is seen, direction, length (0 without a wake). */
 export const wakes = { value: Array.from({ length: BOATS }, () => new THREE.Vector4(0, 999, 1, 0)) };
 export function waterMaterial(layout: Layout, sun: THREE.Vector3, sunColor: THREE.Color) {
   const n = 512, banks = new Uint16Array(n * 4);
@@ -224,27 +225,50 @@ export function waterMaterial(layout: Layout, sun: THREE.Vector3, sunColor: THRE
       vec2 slope(vec4 n) { return (n.ba - 0.5) * 3.0; }
       void main() {
         vec2 p = vW.xz, bank = texture2D(uBanks, vec2(p.x / 420.0 + 0.5, 0.5)).rg;
-        float shore = max(0.0, min(p.y - bank.x, bank.y - p.y)), w = pixel(p), wake = 0.0, foam = 0.0;
+        float shore = max(0.0, min(p.y - bank.x, bank.y - p.y)), w = pixel(p), foam = 0.0;
         vec4 long4 = vn4(p * vec2(0.8, 1.7) + vec2(uTime * 0.35, 0.0), 1.7), bend = vn4(p * 0.9 + vec2(0.11, -0.09) * uTime, 0.9);
         float broad = fbm(p * vec2(0.09, 0.22) + uTime * 0.015, 0.22), gust = 0.45 + 0.9 * smoothstep(0.25, 0.75, broad), k = 0.3 * exp(-w * 5.0);
         vec2 q0 = p + 0.55 * bend.rb, rise = slope(long4) * vec2(0.8, 1.7) * 0.42;
         if (w < 0.4) rise += (train(q0, vec2(0.37, 0.93), 5.2, 1.1) + train(q0, vec2(-0.51, 0.86), 6.9, 1.4) + train(q0, vec2(0.83, 0.56), 8.3, 1.3)) * 0.025 * gust * (1.0 - smoothstep(0.1, 0.4, w));
         if (w < 0.12 && uDetail > 0.0) rise += (slope(vn4(q0 * 9.0 + uTime * vec2(0.5, 0.7), 9.0)) * 0.675 + slope(vn4(q0 * 19.0 - uTime * vec2(0.8, 0.6), 19.0)) * 0.61) * gust * (1.0 - smoothstep(0.03, 0.12, w));
+        vec2 swell = vec2(0.0); float calmed = 0.0, milk = 0.0, relief = 1.0;
         for (int i = 0; i < 4; i++) {
-          vec2 q = (p - uWakes[i].xy) * uWakes[i].z; float back = -q.x, wide = abs(q.y);
-          if (back > 0.0 && back < 9.0 && uWakes[i].w > 0.0) {
-            float arm = 0.1 * uWakes[i].w + back * 0.24, fade = exp(-back * 0.42);
-            wake += exp(-pow((wide - arm) * 9.0, 2.0)) * fade * sin(back * 9.0 - uTime * 3.0);
-            foam += exp(-pow(wide / (0.09 * uWakes[i].w + back * 0.04), 2.0)) * exp(-back * 0.75) * (0.5 + 0.8 * vn(p * 9.0, 9.0)) + 0.5 * exp(-pow((wide - arm) * 14.0, 2.0)) * fade * fade;
-          }
+          float len = uWakes[i].w, dir = uWakes[i].z, back = (uWakes[i].x - p.x) * dir, age = back / max(len, 0.01);
+          if (len <= 0.0 || age < -0.06 || age > 15.0) continue;
+          // The way behind the boat follows its lane, so the wake bends with the river
+          float side = p.y - mix(bank.x, bank.y, 0.5 + 0.125 * dir), Y = abs(side), beam = 0.14 * len;
+          if (Y > back * 0.46 + len * 0.4) continue;
+          float grow = uWakes[i].y, X = max(back, 0.0) + 0.05 * len, last = grow * (1.0 - smoothstep(8.0, 15.0, age));
+          // Ship waves after Kelvin: at every point two trains meet, one runs across the way and one runs away from it. Both end at a wedge of 19.5 degrees.
+          float K = 9.6 / sqrt(len), q = 1.0 - 8.0 * Y * Y / (X * X), r = sqrt(max(q, 0.0)), t1 = (1.0 + r) * X / (4.0 * Y + 0.002), t2 = 2.0 * Y / (X * (1.0 + r));
+          float s1 = sqrt(1.0 + t1 * t1), s2 = sqrt(1.0 + t2 * t2), p1 = K * (X - Y * t1) * s1 + 0.9 * (bend.g - 0.5), p2 = K * (X - Y * t2) * s2;
+          float edge = smoothstep(-0.28, 0.06, q), high = last * edge * smoothstep(0.0, 0.3, age) / sqrt(1.0 + 0.7 * age), cusp = 0.62 / sqrt(0.2 + r);
+          float a1 = high * cusp * (1.0 - smoothstep(1.1, 3.4, t1)) * exp(-w * K * s1 * 0.5), a2 = high * cusp * 0.4 * exp(-w * K * s2 * 0.5);
+          vec2 up = a1 * cos(p1) * vec2(1.0, -t1) + a2 * cos(p2) * vec2(1.0, -t2);
+          swell += 0.3 * up * vec2(-dir, side < 0.0 ? -1.0 : 1.0);
+          // Spray on the crests of the outer waves, only near the boat
+          float f = 1.0 / sqrt(len), lace = 0.42 * vn(p * vec2(6.0, 8.0) * f, 8.0 * f) + 0.34 * vn(p * 19.0 * f + 3.0, 19.0 * f) + 0.24 * vn(p * 45.0 * f, 45.0 * f);
+          foam += smoothstep(0.1, 1.0, sin(p1)) * a1 * exp(-age * 0.85) * smoothstep(0.36, 0.78, lace) * 1.25;
+          // Water that the propeller has stirred: dense foam at the stern, later torn rags, last a smooth stripe
+          float past = age - 0.9, sway = side + 0.1 * len * (vn(p * 1.5 / len, 1.5) - 0.5) * smoothstep(0.3, 3.0, past), wide = beam * (0.72 + 0.42 * sqrt(max(past, 0.0)));
+          float core = (1.0 - smoothstep(0.55, 1.15, abs(sway) / wide)) * smoothstep(-0.06, 0.05, past) * last, fresh = exp(-max(past, 0.0) * 0.62);
+          float roll = exp(-pow((abs(sway) / wide - 0.62) * 4.0, 2.0)) * smoothstep(-0.02, 0.2, past) * last, rags = lace + 0.1 * roll + 0.12 * core - 0.08, rim = abs(sway) / wide, open = 0.5 - 0.3 * fresh + 0.3 * rim * rim;
+          foam += max(core, 0.8 * roll) * smoothstep(open, open + 0.36, rags) * (0.3 + 0.6 * fresh);
+          relief = mix(relief, 0.72 + 0.6 * lace, core);
+          milk = max(milk, core * exp(-max(past, 0.0) * 0.3)); calmed = max(calmed, core * exp(-max(past, 0.0) * 0.12));
+          // Froth along the hull, thrown up most at the bow
+          float hull = beam * sqrt(clamp(age * 3.5, 0.0, 1.0)), skirt = 1.0 - smoothstep(0.0, 0.035 * len * (1.5 - clamp(age, 0.0, 1.0)), Y - hull);
+          foam += skirt * step(age, 1.0) * smoothstep(-0.05, 0.02, age) * grow * smoothstep(0.22, 0.72, lace) * 0.8;
         }
-        vec3 nrm = normalize(vec3(wake * 0.12 - rise.x * k, 1.0, wake * 0.12 - rise.y * k));
+        rise *= 1.0 - 0.6 * calmed;
+        vec3 nrm = normalize(vec3(-swell.x - rise.x * k, 1.0, -swell.y - rise.y * k));
         vec3 v = normalize(cameraPosition - vW);
         float fres = 0.05 + 0.95 * pow(1.0 - max(dot(nrm, v), 0.0), 4.0);
         // Shallow water at the banks is lighter and shows the sandy ground
         float deep = 1.0 - exp(-shore * (0.62 + 0.3 * broad));
         vec3 body = mix(vec3(0.15, 0.27, 0.22), mix(vec3(0.012, 0.075, 0.115), vec3(0.018, 0.115, 0.15), broad), deep);
         body += vec3(0.015, 0.05, 0.05) * smoothstep(0.35, 0.8, long4.r);
+        body += vec3(0.05, 0.15, 0.15) * milk;
         vec3 day = mix(vec3(1.0), vec3(0.05, 0.1, 0.17), uNight);
         vec3 col = mix(body * day, uSky * (0.9 + 0.25 * nrm.x), clamp(fres, 0.0, 1.0));
         vec3 r = reflect(-v, nrm), s = normalize(uSun);
@@ -254,7 +278,7 @@ export function waterMaterial(layout: Layout, sun: THREE.Vector3, sunColor: THRE
           float wash = shore - 0.1 - 0.09 * sin(uTime * 0.7 + p.x * 0.9) - 0.16 * vn(p * vec2(1.7, 2.5) + uTime * 0.12, 2.5);
           foam += (1.0 - smoothstep(0.0, 0.07 + w, abs(wash))) * (0.35 + 0.65 * vn(p * 8.0 + uTime * 0.2, 8.0)) * (1.0 - smoothstep(0.2, 0.7, w));
         }
-        col = mix(col, vec3(0.78, 0.85, 0.86) * (1.0 - 0.93 * uNight), clamp(foam, 0.0, 0.85));
+        col = mix(col, vec3(0.78, 0.85, 0.86) * relief * (1.0 - 0.93 * uNight), clamp(foam, 0.0, 0.85));
         // Windows and lamps of the embankment draw broken streaks over the water
         if (uNight > 0.01) {
           float a = p.x * 3.1 + nrm.x * 1.6, dash = smoothstep(0.35, 0.8, vn(vec2(p.x * 3.0, p.y * 5.0 + uTime * 0.6), 5.0));

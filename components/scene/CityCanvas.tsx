@@ -142,7 +142,7 @@ export default function CityCanvas({ mode, onReady, onLost, ...p }: CityViewProp
         </>
       ) : null}
       <Labels layout={p.layout} names={p.districtNames} values={p.districtValues} mode={mode} />
-      <Rig mode={mode} />
+      <Rig mode={mode} layout={p.layout} />
       <Performance />
     </Canvas>
   );

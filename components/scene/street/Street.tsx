@@ -269,7 +269,7 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
 
     for (let i = 0; i < BOATS; i++) {
       const b = boatAt(layout, i, traffic.time), long = (b.ferry ? 11.5 : 4.25) * METRE;
-      wakes.value[i].set(b.x + b.dir * long * 0.8, b.z, b.dir, calm.current ? 0 : b.ferry ? 2 : 1);
+      wakes.value[i].set(b.x + b.dir * long * b.grow, b.grow, b.dir, calm.current ? 0 : 2 * long);
       if (seen(b.x, b.z, 1.4)) draw.boats[Number(b.ferry)].add(b.x, -0.55 + 0.008 * Math.sin(traffic.time * 1.3 + i), b.z, Math.sin(b.turn), Math.cos(b.turn), METRE * b.grow, HULLS[i]);
     }
 

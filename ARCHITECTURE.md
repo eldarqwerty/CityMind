@@ -27,6 +27,7 @@ flowchart LR
 | `components/scene/` | 3D-сцена и 2D-карта, которые получают одинаковые данные |
 | `components/scene/street/` | Улицы: `network.ts` — перекрёстки, светофоры и движение машин, `walkers.ts` — пешеходы, `models.ts` — модели и шейдеры, `Street.tsx` — отрисовка. Первые два файла не зависят от three.js и проверяются в `tests/sim/street.test.ts` |
 | `components/scene/nature/` | Природа: `land.ts` — песок, свободная земля, вода и катера, `trees.ts` — виды деревьев и их простые формы для дальнего плана, `noise.ts` — общий шум. Проверяется в `tests/sim/nature.test.ts` |
+| `components/scene/limits.ts` | Граница, внутри которой остаётся камера, и её наименьшая высота над дюнами |
 | `components/scene/Outskirts.tsx` | Земля за городом: участки, таблички, качалки и дым. Формы домов — в `houses.ts`, промыслов — в `sites.ts` |
 | `assets/blender/` | Скрипты Blender. `street.py` создаёт `public/models/street.glb` из машин, людей (`people.py`) и деревьев (`trees.py`), `kit.py` — общие формы, `pack.py` сжимает файл, `renders.py` — снимки моделей и файл `.blend` |
 | `lib/` | Состояние браузера, автоматическое качество 3D (`pace.ts`), очередь команд, worker лаборатории, импорт данных, облако |

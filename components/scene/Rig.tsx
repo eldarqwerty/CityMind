@@ -4,10 +4,10 @@ import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import type { OrbitControls as Controls } from "three-stdlib";
-import { MARGIN } from "@/sim/land";
-import { D, W } from "@/sim/layout";
+import { D, W, type Layout } from "@/sim/layout";
 import { Gesture } from "@/lib/gesture";
 import { useUI } from "@/lib/ui";
+import { floorAt, hold, reach } from "./limits";
 
 export type SceneMode = "landing" | "city" | "idle";
 interface Pose { x: number; z: number; distance: number; azimuth: number; polar: number }
@@ -16,13 +16,13 @@ const LANDING: Pose = { x: 10, z: -4, distance: 47, azimuth: -0.95, polar: 1.24 
 const ISO: Pose = { x: 0, z: 0, distance: 88, azimuth: -Math.PI / 4, polar: 0.9553 };
 const TOP: Pose = { x: 0, z: 0, distance: 98, azimuth: 0, polar: 0.02 };
 /** Near enough to look a passer-by in the face. */
-const CLOSEST = 0.55;
+const CLOSEST = 0.55, FARTHEST = 150;
 /** Close up the camera looks at people and cars, not at the asphalt under them. */
 const lift = (distance: number) => 0.1 * (1 - THREE.MathUtils.smoothstep(distance, 1, 5));
 const PINCH = 1.8, STEEPEST = 1.47;
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
-export function Rig({ mode }: { mode: SceneMode }) {
+export function Rig({ mode, layout }: { mode: SceneMode; layout: Layout }) {
   const controls = useRef<Controls>(null);
   const { camera, gl, size } = useThree();
   const surface = useThree((s) => s.events.connected as HTMLElement | undefined) ?? gl.domElement;
@@ -38,7 +38,17 @@ export function Rig({ mode }: { mode: SceneMode }) {
   const place = (p: Pose) => {
     controls.current!.target.set(p.x, lift(p.distance), p.z);
     camera.position.setFromSphericalCoords(p.distance, Math.max(0.01, p.polar), p.azimuth).add(controls.current!.target);
+    settle();
     controls.current!.update();
+  };
+  /** Keeps the camera in front of the hills and above the dunes. */
+  const settle = () => {
+    const c = controls.current!, dir = camera.position.clone().sub(c.target), distance = dir.length();
+    dir.divideScalar(distance);
+    // The controls get the limit too, otherwise zooming out at the wall would push the target aside
+    c.maxDistance = Math.max(CLOSEST, reach(c.target, dir, FARTHEST));
+    if (distance > c.maxDistance) camera.position.copy(c.target).addScaledVector(dir, c.maxDistance);
+    camera.position.y = Math.max(camera.position.y, floorAt(layout, camera.position.x, camera.position.z, Math.max(0.12, camera.near * 1.1)));
   };
   const fly = (to: Partial<Pose>, seconds = 1.1) => {
     const from = pose(), next = { ...from, ...to };
@@ -68,7 +78,7 @@ export function Rig({ mode }: { mode: SceneMode }) {
     else if (command.type === "home") fly({ ...LANDING, distance: LANDING.distance * (narrow ? 1.35 : 1) }, 1.4);
     else if (command.type === "top") fly({ ...TOP, distance: TOP.distance * (narrow ? 1.5 : 1) });
     else if (command.type === "iso") fly(ISO);
-    else if (command.type === "zoom") fly({ distance: THREE.MathUtils.clamp(pose().distance * command.by, CLOSEST, 150) }, 0.35);
+    else if (command.type === "zoom") fly({ distance: THREE.MathUtils.clamp(pose().distance * command.by, CLOSEST, FARTHEST) }, 0.35);
     else if (command.type === "rotate") fly({ azimuth: pose().azimuth + command.by }, 0.45);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [command]);
@@ -157,15 +167,16 @@ export function Rig({ mode }: { mode: SceneMode }) {
     }
     if (turn) { const p = pose(); place({ ...p, azimuth: p.azimuth + turn * dt * 1.5 }); }
     // The camera never leaves the city and the land around it
-    const cx = THREE.MathUtils.clamp(c.target.x, -W / 2 - MARGIN, W / 2 + MARGIN) - c.target.x, cz = THREE.MathUtils.clamp(c.target.z, -D / 2 - MARGIN, D / 2 + MARGIN) - c.target.z;
+    const [hx, hz] = hold(c.target.x, c.target.z), cx = hx - c.target.x, cz = hz - c.target.z;
     if (cx || cz) { c.target.x += cx; c.target.z += cz; camera.position.x += cx; camera.position.z += cz; }
     const rise = lift(camera.position.distanceTo(c.target)) - c.target.y;
     if (rise) { camera.position.y += rise; c.target.y += rise; }
+    settle();
   });
 
   return (
     <OrbitControls
-      ref={controls} enabled={mode === "city"} enableDamping dampingFactor={0.12} zoomToCursor zoomSpeed={PINCH} minDistance={CLOSEST} maxDistance={150} maxPolarAngle={STEEPEST} screenSpacePanning={false}
+      ref={controls} enabled={mode === "city"} enableDamping dampingFactor={0.12} zoomToCursor zoomSpeed={PINCH} minDistance={CLOSEST} maxDistance={FARTHEST} maxPolarAngle={STEEPEST} screenSpacePanning={false}
       mouseButtons={{ LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }} touches={{ ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }}
     />
   );
