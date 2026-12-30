@@ -63,7 +63,8 @@ npm start
 | Языковая модель | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `LLM_DAILY_LIMIT` | Агенты пишут анализ текстом. Числа и команды по-прежнему считает модель города. При ошибке работает локальный режим |
 | Supabase | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Вход и облачное сохранение. Сначала примените [миграции](supabase/migrations) |
 | Turso | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Постоянное хранилище гостевых городов |
-| Vercel Blob | `BLOB_READ_WRITE_TOKEN` | То же самое на Vercel. При двух хранилищах приоритет у Turso |
+| Supabase как хранилище | `CITYMIND_KV_SECRET` | Гостевые города, рейтинг и ссылки, так работает сайт. Приоритет: Turso, Supabase, Blob |
+| Vercel Blob | `BLOB_READ_WRITE_TOKEN` | То же самое в приватном Blob |
 
 На Vercel без постоянного хранилища API отвечает 503, а город живёт только в браузере. Ключ модели не должен получать префикс `NEXT_PUBLIC_`.
 
