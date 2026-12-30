@@ -73,7 +73,7 @@ export function CommandCentre() {
           <TopBar /><Rail /><SectionPanel /><Alerts /><Hints />
           {assistant && !right ? <Assistant /> : <Inspector />}
           <Legend covered={!!section} /><Dock covered={!!section || right || assistant} />
-          {!assistant && !right ? <Button className="panel absolute right-3 bottom-3 z-10 max-md:bottom-[118px]" onClick={() => set({ assistant: true })}><MessagesSquare size={16} />{t("assistant.open")}</Button> : null}
+          {!assistant && !right ? <Button className="panel absolute right-3 bottom-3 z-[9] max-md:bottom-[118px]" onClick={() => set({ assistant: true })}><MessagesSquare size={16} />{t("assistant.open")}</Button> : null}
         </>
       ) : <Button className="panel absolute top-3 right-3" onClick={() => set({ chrome: true })}><Minimize2 size={15} />{t("ui.showAll")}</Button>}
       <HoverTip /><MayorDialogs />

@@ -22,7 +22,7 @@ uniform float uSnow;
 vec3 snowTone(float n) { return mix(vec3(0.66, 0.73, 0.84), vec3(0.88, 0.91, 0.95), n); }
 float snowOn(float up, float n) { return uSnow * smoothstep(0.3, 0.62, up + 0.5 * (n - 0.5)); }`;
 
-let geometries: Record<Geo, THREE.BufferGeometry> | null = null;
+let geometries: Record<Geo | "post" | "bush", THREE.BufferGeometry> | null = null;
 export function sharedGeometries() {
   if (geometries) return geometries;
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
@@ -36,7 +36,9 @@ export function sharedGeometries() {
   // Four sloping sides over a square
   const hip = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1, true).rotateY(Math.PI / 4).translate(0, 0.5, 0).toNonIndexed();
   hip.computeVertexNormals();
-  geometries = { cone, hip, box, prism, cyl, cool, dome, tree: leafyGeometry(), spruce: spruceGeometry() };
+  // Railings, legs and bushes are a few pixels wide, so they get along with fewer sides
+  const post = new THREE.CylinderGeometry(0.5, 0.5, 1, 7).translate(0, 0.5, 0), bush = new THREE.SphereGeometry(0.5, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2);
+  geometries = { post, bush, cone, hip, box, prism, cyl, cool, dome, tree: leafyGeometry(), spruce: spruceGeometry() };
   return geometries;
 }
 
@@ -181,15 +183,19 @@ const FACADE = /* glsl */ `
     vec2 b = vWorld.xz / 0.09, v = fwidth(b); b.x += 0.5 * mod(floor(b.y), 2.0); vec2 e = fract(b);
     diffuseColor.rgb *= mix(1.0, (0.9 + 0.2 * h21(floor(b))) * (0.72 + 0.28 * band(e.x, 0.05, 0.95, v.x) * band(e.y, 0.05, 0.95, v.y)), near * (1.0 - smoothstep(0.2, 0.6, max(v.x, v.y))));
   }
-  if (uSnow > 0.0 && !bare) {
-    float n = fbm(vWorld.xz * 0.9 + vWorld.y, 0.9), soft = mix(0.5, vn(vWorld.xz * 14.0, 14.0), near), low = 1.0 - smoothstep(0.03, 0.09, vWorld.y);
+  bool edge = side > 0.5 && vBox.w + vBox.y > 0.16 && vLocal.y > vBox.y - 0.05 - px;
+  // Walls have no snow, so most pixels skip this
+  if (uSnow > 0.0 && !bare && (vUp > 0.02 || edge)) {
+    float n = fbm(vWorld.xz * 0.9 + vWorld.y, 0.9), soft = near > 0.0 ? mix(0.5, vn(vWorld.xz * 14.0, 14.0), near) : 0.5, low = 1.0 - smoothstep(0.03, 0.09, vWorld.y);
     float lum0 = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)), lies = snowOn(vUp, 0.6 * n + 0.4 * soft);
     // Drives and yards are cleared, only patches stay there
     lies *= mix(1.0, smoothstep(0.42, 0.62, n * 0.7 + 0.3 * soft) * mix(0.35, 0.9, smoothstep(0.03, 0.2, lum0)), low * (1.0 - smoothstep(1.12, 1.3, diffuseColor.g / max(diffuseColor.r, 0.01)) * step(diffuseColor.b * 1.15, diffuseColor.g)));
     // The layer has an edge that hangs over the wall
-    if (side > 0.5 && vBox.w + vBox.y > 0.16) lies = max(lies, uSnow * step(0.0, vUp + 0.3) * smoothstep(0.0, 0.004 + px, vLocal.y - vBox.y + min(0.02 + 0.012 * sin(q.x * 31.0 + vFx.y) * near, vBox.y * 0.6)) * step(0.05, wide));
+    if (edge) lies = max(lies, uSnow * step(0.0, vUp + 0.3) * smoothstep(0.0, 0.004 + px, vLocal.y - vBox.y + min(0.02 + 0.012 * sin(q.x * 31.0 + vFx.y) * near, vBox.y * 0.6)) * step(0.05, wide));
     diffuseColor.rgb = mix(diffuseColor.rgb, snowTone(0.5 * n + 0.5 * soft), lies);
     gGlow *= 1.0 - lies; gGlass *= 1.0 - lies;
+  }
+  if (uSnow > 0.0) {
     // Fairy lights along the edges of many roofs
     if (side > 0.5 && !bare && style < 0.5 && vBox.y < 0.13 && vBox.w > 0.28 && wide > 0.8 && fract(vFx.y * 0.271) < 0.6) {
       float k = q.x / 0.085, i = floor(k); vec2 d = vec2((fract(k) - 0.5) * 0.085, q.y - vBox.y * 0.5 + 0.008 * sin(q.x * 9.0));

@@ -25,6 +25,10 @@ export class Fun {
   private material = funMaterial();
   private meshes: Batch[] = [];
   private own: THREE.BufferGeometry[] = [];
+  /** near and far shape of the Christmas tree */
+  private tree: Batch[] = [];
+  /** Small things that nobody can make out from a distance. */
+  private small: Batch[] = [];
   private fair: { r: Rect; x: number; z: number; plan: ReturnType<typeof fairPlan>; track: Track; wheel: Batch; cabins: Batch; carousel: Batch; horses: Batch; ship: Batch; chairs: Batch; cars: Batch; ways: [number, number][][] } | null = null;
   private square: { r: Rect; x: number; z: number; plan: ReturnType<typeof squarePlan>; winter: boolean; ways: [number, number][][] } | null = null;
   constructor(private models: StreetModels) {}
@@ -35,6 +39,7 @@ export class Fun {
     at.forEach((p) => b.put(p.x, p.y ?? 0.014, p.z, p.turn, M * (p.size ?? 1), M * (p.size ?? 1), p.tint ?? WHITE, snow, lit));
     b.mesh.count = b.n; b.n = 0;
     b.mesh.castShadow = shadow; b.mesh.receiveShadow = true; b.mesh.frustumCulled = true; b.mesh.computeBoundingSphere();
+    if (!shadow && !name.startsWith("square_tree")) this.small.push(b);
     this.meshes.push(b); this.group.add(b.mesh);
     return b;
   }
@@ -63,19 +68,23 @@ export class Fun {
       const plan = squarePlan(square), x = square.x + square.w / 2 - W / 2, z = square.z + square.d / 2 - D / 2, at = (p: { x: number; z: number; turn: number }, tint = WHITE, size = 1) => ({ x: x + p.x, z: z + p.z, turn: p.turn, tint, size });
       this.square = { r: square, x, z, plan, winter, ways: squareWays(square) };
       if (winter) {
-        this.set("square_tree", this.models.xmas_tree, [at(plan.tree)], 0.8, true, 0.75); this.set("square_lights", this.models.xmas_lights, [at(plan.tree)], 0, false); this.set("square_arch", this.models.xmas_arch, [at(plan.arch)], 0.8);
+        this.tree = [this.models.xmas_tree, this.models.xmas_tree_far].map((g, i) => this.set("square_tree" + i, g, [at(plan.tree)], 0.8, i === 1, 0.75));  this.set("square_lights", this.models.xmas_lights, [at(plan.tree)], 0, false); this.set("square_arch", this.models.xmas_arch, [at(plan.arch)], 0.8);
         this.set("square_stalls", this.models.xmas_stall, plan.stalls.map((p, i) => at(p, ROOFS[i % 3]))); this.set("square_snowmen", this.models.xmas_snowman, plan.snowmen.map((p, i) => at(p, WHITE, i === 2 ? 1.15 : 0.9))); this.set("square_deer", this.models.xmas_deer, plan.deer.map((p) => at(p)), 0, false);
       }
     }
   }
 
   frame(time: number, v: FunView) {
+    const { fair: f, square: s } = this, far = f ? v.away(f.x, f.z) : 0, off = s ? v.away(s.x, s.z) : 0;
+    this.tree.forEach((b, i) => { b.mesh.visible = (off > 26) === (i === 1); });
+    // Shadows are drawn seldom and with whatever is there, so only things without a shadow of their own come and go
+    for (const b of this.small) b.mesh.visible = (b.mesh.name.startsWith("fair") ? far : off) < 62;
     if (this.fair) this.ride(this.fair, time, v);
     if (this.square) this.gather(this.square, time, v);
   }
   private ride(f: NonNullable<Fun["fair"]>, time: number, v: FunView) {
     const { plan: p, x, z } = f, d = v.away(x, z);
-    if (d > 130 || !v.seen(x, z, 6)) return;
+    if (d > 130 || !v.seen(x, z, 6)) return; // stands still when it is far away
     const near = d < v.range * 1.5 + 6, turn = (b: Batch, i: number, m: THREE.Matrix4) => { m.toArray(b.mesh.instanceMatrix.array, i * 16); b.mesh.instanceMatrix.needsUpdate = true; };
     /** Somebody on a seat: place on it in metres and the direction they look. */
     const seat = (on: THREE.Matrix4, sx: number, sy: number, sz: number, look: number, id: number, child = false) => { if (near) v.ride(m3.copy(on).multiply(m4.makeRotationY(look).setPosition(sx, sy - (child ? 0.56 : 0.82), sz)), id, child); };
@@ -139,7 +148,7 @@ export class Fun {
     put(0.4 * Math.sin(time * 0.3 + id), -back, 1, 0, floor);
     for (const k of [1, 2]) if (hash01(id, k, Math.floor(time / 25 + hash01(id, 318)), 319) < 0.45) put(k * 1.1 - 1.7, front + 0.2, -1, k, 0.1, k === 2);
   }
-  private clear() { for (const b of this.meshes) { this.group.remove(b.mesh); b.dispose(); } for (const g of this.own) g.dispose(); this.meshes = []; this.own = []; this.fair = this.square = null; }
+  private clear() { for (const b of this.meshes) { this.group.remove(b.mesh); b.dispose(); } for (const g of this.own) g.dispose(); this.meshes = []; this.own = []; this.tree = []; this.small = []; this.fair = this.square = null; }
   dispose() { this.clear(); this.material.dispose(); }
 }
 const WHITE = new THREE.Color(1, 1, 1), ONE = new THREE.Vector3(M, M, M), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), m3 = new THREE.Matrix4(), m4 = new THREE.Matrix4(), e = new THREE.Vector3();

@@ -434,6 +434,38 @@ def tent():
 TREE = 26.0
 
 
+def tree_far():
+    """The same tree for the distance: ragged tiers instead of boughs, fewer balls and larger lamps."""
+    m = Model("xmas_tree_far")
+    reach = lambda z: 0.5 + 7.6 * (1 - (z - 2.4) / (TREE - 2.4)) ** 0.88
+    rows = 9
+    for k in range(rows):
+        z, high = 2.3 + (TREE - 4.6) * k / rows, (TREE - 3) / rows * 1.55
+        for i in range(11):  # every tier is a star of folded leaves
+            a, b, c = ((i + v + k * 0.4) / 11 * TAU for v in (0, 0.5, 1))
+            r = reach(z)
+            at = lambda q, w, y: (w * math.cos(q), w * math.sin(q), y)
+            shade = 0.8 + 0.4 * ((i * 7 + k * 3) % 5) / 5
+            for p in ((at(a, r * 0.78, z), at(b, r * 1.04, z - 0.1 * r), (0, 0, z + high)), (at(b, r * 1.04, z - 0.1 * r), at(c, r * 0.78, z), (0, 0, z + high))):
+                bm = bmesh.new()
+                bm.faces.new([bm.verts.new(v) for v in p])
+                m._paint([m.bm.faces.new([m.bm.verts.new(v.co) for v in f.verts]) for f in bm.faces], (0.026 * shade, 0.125 * shade, 0.046 * shade), 0, 0, False)
+                bm.free()
+    for i in range(64):
+        t = (i + 0.5) / 64
+        z, a = 3.0 + (TREE - 5.2) * (1 - math.sqrt(1 - t * 0.985)), i * 2.39996
+        r = reach(z) + 0.12
+        m.add(ball(0.42 - 0.14 * (z / TREE), (r * math.cos(a), r * math.sin(a), z - 0.3 * reach(z)), u=5, v=4), (RED, GOLD, (0.75, 0.78, 0.82), BLUE)[i % 4], smooth=True, v=0.1)
+    for i in range(170):
+        t = i / 170
+        z, a = 2.4 + (TREE - 3.8) * t ** 0.86, t * TAU * 11
+        r = reach(z) * 1.02 + 0.15
+        bulb(m, (r * math.cos(a), r * math.sin(a), z - 0.25 * reach(z)), 0.2, BULBS[i % 4])
+    star(m, (0, 0, TREE + 1.0), 1.6, 0.42)
+    m.add(tube(5.4, 0.6, 14, (0, 0, 0.3)), (0.5, 0.06, 0.05))
+    return m.finish()
+
+
 def tree():
     """Christmas tree of 26 metres: about four hundred boughs with needles, balls, bows, a garland and a star."""
     m = Model("xmas_tree")
@@ -617,7 +649,7 @@ def arch():
     return m.finish()
 
 
-models = [wheel(), wheel_stand(), cabin(), carousel(), horse(), ship(), ship_stand(), chairs(), chairs_stand(), car(), gate(), tent(), tree(), strings(), stall(), snowman(), deer(), arch()]
+models = [wheel(), wheel_stand(), cabin(), carousel(), horse(), ship(), ship_stand(), chairs(), chairs_stand(), car(), gate(), tent(), tree(), tree_far(), strings(), stall(), snowman(), deer(), arch()]
 for o in models:
     print(f"{o.name:20} {len(o.data.polygons):6} triangles")
 target = os.path.abspath(os.path.join(ROOT, "public", "models", "fun.glb"))

@@ -25,7 +25,7 @@ export function patched(key: string, gloss: number | null, vertex: { head: strin
   m.customProgramCacheKey = () => "street-" + key;
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uNight: uniforms.uNight, uSky: uniforms.uSky, uStreet: streetTime, uSnow: uniforms.uSnow, ...(fragment.snow ? { uNoise: { value: noiseTexture() }, uDetail: uniforms.uDetail } : {}), ...own });
-    const lies = fragment.snow ? `if (uSnow > 0.0) { pixel(vPlace.xz); float n = 0.5 * fbm(vPlace.xz * 1.3 + vPlace.y, 1.3) + 0.5 * vn(vPlace.xz * 17.0 + vPlace.y * 9.0, 17.0), l = snowOn(normalize(vRise).y, n) * (${fragment.snow}); diffuseColor.rgb = mix(diffuseColor.rgb, snowTone(n), l); gBare = 1.0 - l; }` : "";
+    const lies = fragment.snow ? `if (uSnow > 0.0 && vRise.y > 0.0) { pixel(vPlace.xz); float n = 0.5 * fbm(vPlace.xz * 1.3 + vPlace.y, 1.3) + 0.5 * vn(vPlace.xz * 17.0 + vPlace.y * 9.0, 17.0), l = snowOn(normalize(vRise).y, n) * (${fragment.snow}); diffuseColor.rgb = mix(diffuseColor.rgb, snowTone(n), l); gBare = 1.0 - l; }` : "";
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute vec4 aState;\nvarying vec4 vState;\nvarying vec2 vCode;\nvarying vec3 vPlace, vRise;\n" + vertex.head)
       .replace("#include <color_vertex>", "vColor = vec4(1.0);\nvColor.rgb = color.rgb;\nvState = aState; vCode = uv;\n" + vertex.color)

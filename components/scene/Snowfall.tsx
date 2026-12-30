@@ -6,7 +6,7 @@ import { isWinter, useUI } from "@/lib/ui";
 import { uniforms } from "./materials";
 
 /** Flakes per box: a small one around the camera and a large one in front of it. */
-const COUNT = { low: 350, medium: 1300, high: 2600 }, BOXES = [9, 64];
+const COUNT = { low: 350, medium: 1100, high: 2000 }, BOXES = [9, 64];
 /** Snow falls in boxes that move with the camera. Every flake returns at the other side, so nothing is ever written after the start. */
 export function Snowfall() {
   const tier = useUI((s) => s.tier), winter = useUI((s) => isWinter(s.season));

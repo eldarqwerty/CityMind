@@ -57,14 +57,14 @@ export class CityMeshes {
         if (isBusiness(b.kind) && b.progress >= 1) continue;
         for (const part of (b as Partial<Decor>).parts ?? partsFor(b)) {
           if (part.move) continue;
-          const id = part.geo + (part.detail === 2 ? "*" : part.detail ? "+" : "");
+          const thin = part.detail && Math.max(part.sx, part.sz) < 0.16, id = (thin && part.geo === "cyl" ? "post" : part.detail && part.geo === "dome" && part.sx < 0.5 ? "bush" : part.geo) + (part.detail === 2 ? "*" : part.detail ? "+" : "");
           let list = buckets.get(id);
           if (!list) buckets.set(id, (list = []));
           list.push({ part, b });
         }
       }
       for (const [id, list] of buckets) {
-        const detail = /[+*]$/.test(id), geo = (detail ? id.slice(0, -1) : id) as Geo;
+        const detail = /[+*]$/.test(id), geo = (detail ? id.slice(0, -1) : id) as Geo | "post" | "bush";
         if (geo !== "tree") (id.endsWith("*") ? chunk.fine : detail ? chunk.detail : chunk.main).add(this.instanced(geo, list, detail));
       }
       // Trees that belong to buildings
@@ -79,7 +79,7 @@ export class CityMeshes {
     return changed;
   }
 
-  private instanced(geo: Geo, list: { part: Part; b: SceneBuilding }[], detail: boolean) {
+  private instanced(geo: Geo | "post" | "bush", list: { part: Part; b: SceneBuilding }[], detail: boolean) {
     const source = sharedGeometries()[geo];
     const geometry = new THREE.BufferGeometry();
     geometry.index = source.index;
@@ -139,7 +139,7 @@ export class CityMeshes {
 
   /** Level of detail: small roof and street details only near the camera, trees thinned out far away. */
   lod(camera: THREE.Vector3, tier: "low" | "medium" | "high") {
-    const reach = tier === "low" ? 0 : tier === "medium" ? 38 : 72;
+    const reach = tier === "low" ? 0 : tier === "medium" ? 36 : 62;
     for (const chunk of this.chunks) { const d = chunk.centre.distanceTo(camera); chunk.detail.visible = d < reach; chunk.fine.visible = d < reach * 0.42; }
     planted.share = tier === "low" ? 0.45 : tier === "medium" ? 0.75 : 1;
     for (const t of this.trees) t.count = Math.round(t.instanceMatrix.count * planted.share);

@@ -80,8 +80,8 @@ export function terrainMaterial() {
         diffuseColor.rgb *= mix(vec3(0.5, 0.47, 0.42), vec3(1.0), smoothstep(-0.52, -0.3, vGround.y));
         if (uSnow > 0.0) {
           // Thin on the dunes, deep on the hills, bare where it is too steep or wet
-          float n = 0.55 * fbm(vGround.xz * 0.2, 0.2) + 0.45 * fbm(vGround.xz * 1.7, 1.7), l = snowOn(1.0 - slope * 2.1, n) * smoothstep(-0.42, -0.14, vGround.y + 0.16 * n);
-          diffuseColor.rgb = mix(diffuseColor.rgb, snowTone(0.6 * n + 0.4 * fbm(vGround.xz * 0.06, 0.06)), l * 0.96); gRipple *= 1.0 - 0.7 * l;
+          float n = fbm(vGround.xz * 0.35, 0.35), l = snowOn(1.0 - slope * 2.1, n) * smoothstep(-0.42, -0.14, vGround.y + 0.16 * n);
+          diffuseColor.rgb = mix(diffuseColor.rgb, snowTone(n), l * 0.96); gRipple *= 1.0 - 0.7 * l;
         } }`)
       .replace("#include <normal_fragment_maps>", RIPPLE);
   };
@@ -151,9 +151,9 @@ export function plateMaterial(map: THREE.Texture, cover: THREE.Texture, plots = 
           diffuseColor.rgb *= (cover > 0.3 ? 0.8 : 0.94) + (cover > 0.3 ? 0.4 : 0.12) * grain + rough;
         }
         if (uSnow > 0.0) {
-          float n = 0.5 * fbm(vGround * 0.35, 0.35) + 0.5 * fbm(vGround * 2.1 + 5.0, 2.1), l = snowOn(1.0, n);
+          float n = cover < 0.4 ? 0.5 * fbm(vGround * 0.35, 0.35) + 0.5 * fbm(vGround * 2.1 + 5.0, 2.1) : fbm(vGround * 0.6, 0.6), l = snowOn(1.0, n);
           // Streets are cleared: grey slush at the sides, thin patches on the pavement
-          if (cover < 0.4) { float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); l *= lum > 0.3 ? 0.85 * smoothstep(0.4, 0.68, n + 0.2) : 0.26 * smoothstep(0.5, 0.6, 0.45 * n + 0.55 * fbm(vGround * 6.0, 6.0)); }
+          if (cover < 0.4) { float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); l *= lum > 0.3 ? 0.85 * smoothstep(0.4, 0.68, n + 0.2) : 0.13 * smoothstep(0.42, 0.66, 0.4 * n + 0.6 * fbm(vGround * 6.0, 6.0)); }
           diffuseColor.rgb = mix(diffuseColor.rgb, snowTone(0.5 * n + 0.5 * grain) * (cover < 0.4 ? 0.9 : 1.0), l); gRipple *= 1.0 - 0.8 * l;
         }
       }`)
