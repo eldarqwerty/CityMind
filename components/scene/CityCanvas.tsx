@@ -8,6 +8,7 @@ import { cellKey, plotsOf } from "@/sim/land";
 import { D, W, type Layout, type Rect } from "@/sim/layout";
 import { ladder, Pace, type Tier } from "@/lib/pace";
 import { isWinter, useUI, type Ghost } from "@/lib/ui";
+import { uniforms } from "./materials";
 import { CityMeshes } from "./CityMeshes";
 import { decorOf, groundsOf } from "./grounds";
 import { Outskirts } from "./Outskirts";
@@ -52,8 +53,9 @@ function Buildings({ layout, buildings, roads }: Pick<CityViewProps, "layout" | 
     if (meshes.update([...buildings, ...decor], (x, z) => cleared.has(cellKey(x, z)))) gl.shadowMap.needsUpdate = true;
   }, [meshes, buildings, roads, gl, layout, winter]);
   const last = useRef(0);
-  useFrame(({ clock }) => {
+  useFrame(({ clock, gl }) => {
     if (clock.elapsedTime - last.current < 0.2) return;
+    uniforms.uPixels.value = gl.domElement.height * camera.projectionMatrix.elements[5] * 0.5;
     last.current = clock.elapsedTime;
     meshes.lod(camera.position, tier);
   });

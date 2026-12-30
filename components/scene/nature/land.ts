@@ -69,7 +69,9 @@ export function terrainMaterial() {
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSand = aSand; vGround = position; vUp = normal;");
     s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying float vSand; varying vec3 vGround, vUp; vec2 gRipple = vec2(0.0);${NOISE}${LAND}${SNOW}`)
       .replace("#include <color_fragment>", `{ float w = pixel(vGround.xz);
-        diffuseColor.rgb = landColor(vGround.xz, vSand, w, gRipple);
+        // Deep snow on flat ground hides everything else
+        bool deep = uSnow > 0.99 && normalize(vUp).y > 0.88 && vGround.y > -0.14;
+        if (!deep) diffuseColor.rgb = landColor(vGround.xz, vSand, w, gRipple);
         // Bare rock on steep slopes, wet sand at the water
         float slope = 1.0 - normalize(vUp).y;
         if (slope > 0.12) {
@@ -133,7 +135,8 @@ export function plateMaterial(map: THREE.Texture, cover: THREE.Texture, plots = 
         #endif
         float fine = uDetail * (1.0 - smoothstep(0.012, 0.06, w)), grain = 0.5;
         if (fine > 0.0 && cover < 0.9) grain = mix(0.5, fbm(vGround * 13.0, 13.0), fine);
-        if (cover > 0.9) {
+        // Deep snow hides the ground, so its colour is not needed
+        if (cover > 0.4 && uSnow > 0.99) { } else if (cover > 0.9) {
           float inner = min(half2.x - abs(vGround.x), half2.y - abs(vGround.y));
           float away = length(max(abs(vGround) - half2, 0.0));
           diffuseColor.rgb = landColor(vGround, 0.52 - 0.42 * smoothstep(0.0, 9.0, inner) + 0.3 * smoothstep(0.0, 14.0, away) + 0.5 * (vn(vGround * 0.05, 0.05) - 0.5), w, gRipple);
@@ -153,7 +156,7 @@ export function plateMaterial(map: THREE.Texture, cover: THREE.Texture, plots = 
         if (uSnow > 0.0) {
           float n = cover < 0.4 ? 0.5 * fbm(vGround * 0.35, 0.35) + 0.5 * fbm(vGround * 2.1 + 5.0, 2.1) : fbm(vGround * 0.6, 0.6), l = snowOn(1.0, n);
           // Streets are cleared: grey slush at the sides, thin patches on the pavement
-          if (cover < 0.4) { float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); l *= lum > 0.3 ? 0.85 * smoothstep(0.4, 0.68, n + 0.2) : 0.13 * smoothstep(0.42, 0.66, 0.4 * n + 0.6 * fbm(vGround * 6.0, 6.0)); }
+          if (cover < 0.4) { float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); l *= lum > 0.3 ? 0.85 * smoothstep(0.4, 0.68, n + 0.2) : 0.05 * smoothstep(0.35, 0.7, n); }
           diffuseColor.rgb = mix(diffuseColor.rgb, snowTone(0.5 * n + 0.5 * grain) * (cover < 0.4 ? 0.9 : 1.0), l); gRipple *= 1.0 - 0.8 * l;
         }
       }`)
@@ -294,7 +297,7 @@ export function waterMaterial(layout: Layout, sun: THREE.Vector3, sunColor: THRE
         }
         col = mix(col, vec3(0.78, 0.85, 0.86) * relief * (1.0 - 0.93 * uNight), clamp(foam, 0.0, 0.85));
         // A rim of ice with snow on it, open water in the middle
-        if (uSnow > 0.0 && shore < 1.2) {
+        if (uSnow > 0.0 && shore < 0.76) {
           float n = 0.6 * vn(p * 1.6, 1.6) + 0.4 * vn(p * 5.0 + 3.0, 5.0), rim = 0.12 + 0.62 * n - shore, sheet = smoothstep(0.0, 0.02 + w, rim) * uSnow, crack = 1.0 - smoothstep(0.0, 0.03 + w, abs(vn(p * 2.3 + 9.0, 2.3) - 0.5));
           vec3 ice = mix(vec3(0.42, 0.56, 0.64), snowTone(n), smoothstep(0.05, 0.3, rim + 0.2 * n)) * (1.0 - 0.3 * crack);
           col = mix(col, ice * mix(vec3(0.95), vec3(0.09, 0.12, 0.2), uNight), sheet * 0.92);

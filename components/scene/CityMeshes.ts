@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { D, W, type Layout } from "@/sim/layout";
 import { hash01 } from "@/sim/rng";
-import { facadeMaterial, sharedGeometries } from "./materials";
+import { facadeMaterial, isPlain, plainMaterial, sharedGeometries, type Small } from "./materials";
 import { FAR, kindAt, leafColor, planted, spots, Tree, treeMaterial, type Spot } from "./nature/trees";
 import { isBusiness } from "@/sim/catalog";
 import type { Decor } from "./grounds";
@@ -23,7 +23,8 @@ interface Chunk { key: string; main: THREE.Group; detail: THREE.Group; fine: THR
 export class CityMeshes {
   readonly group = new THREE.Group();
   private chunks: Chunk[] = [];
-  private material = facadeMaterial();
+  /** [facades, plain parts], first of the buildings, then of their details */
+  private materials = [[facadeMaterial(), plainMaterial()], [facadeMaterial(true), plainMaterial(true)]] as const;
   private leaves = treeMaterial();
   private trees: THREE.InstancedMesh[] = [];
 
@@ -57,15 +58,15 @@ export class CityMeshes {
         if (isBusiness(b.kind) && b.progress >= 1) continue;
         for (const part of (b as Partial<Decor>).parts ?? partsFor(b)) {
           if (part.move) continue;
-          const thin = part.detail && Math.max(part.sx, part.sz) < 0.16, id = (thin && part.geo === "cyl" ? "post" : part.detail && part.geo === "dome" && part.sx < 0.5 ? "bush" : part.geo) + (part.detail === 2 ? "*" : part.detail ? "+" : "");
+          const thin = part.detail && Math.max(part.sx, part.sz) < 0.16, id = (thin && part.geo === "cyl" ? "post" : part.detail && part.geo === "dome" && part.sx < 0.5 ? "bush" : part.detail && part.geo === "box" ? "slab" : part.geo) + (part.geo !== "tree" && isPlain(part.style ?? 0, part.sx, part.sy, part.sz, part.y) ? "=" : "") + (part.detail === 2 ? "*" : part.detail ? "+" : "");
           let list = buckets.get(id);
           if (!list) buckets.set(id, (list = []));
           list.push({ part, b });
         }
       }
       for (const [id, list] of buckets) {
-        const detail = /[+*]$/.test(id), geo = (detail ? id.slice(0, -1) : id) as Geo | "post" | "bush";
-        if (geo !== "tree") (id.endsWith("*") ? chunk.fine : detail ? chunk.detail : chunk.main).add(this.instanced(geo, list, detail));
+        const detail = /[+*]$/.test(id), geo = id.replace(/[=+*]/g, "") as Geo | Small, plain = id.includes("=");
+        if (geo !== "tree") (id.endsWith("*") ? chunk.fine : detail ? chunk.detail : chunk.main).add(this.instanced(geo, list, detail, plain));
       }
       // Trees that belong to buildings
       const gardens = (buckets.get("tree+") ?? []).map(({ part, b }) => {
@@ -79,13 +80,13 @@ export class CityMeshes {
     return changed;
   }
 
-  private instanced(geo: Geo | "post" | "bush", list: { part: Part; b: SceneBuilding }[], detail: boolean) {
+  private instanced(geo: Geo | Small, list: { part: Part; b: SceneBuilding }[], detail: boolean, plain: boolean) {
     const source = sharedGeometries()[geo];
     const geometry = new THREE.BufferGeometry();
     geometry.index = source.index;
     for (const [name, attribute] of Object.entries(source.attributes)) geometry.setAttribute(name, attribute);
     const fx = new Float32Array(list.length * 4);
-    const mesh = new THREE.InstancedMesh(geometry, this.material, list.length);
+    const mesh = new THREE.InstancedMesh(geometry, this.materials[detail ? 1 : 0][plain ? 1 : 0], list.length);
     list.forEach(({ part, b }, i) => {
       const turn = (b.rot * Math.PI) / 2;
       const cos = Math.cos(turn), sin = Math.sin(turn);
@@ -139,7 +140,9 @@ export class CityMeshes {
 
   /** Level of detail: small roof and street details only near the camera, trees thinned out far away. */
   lod(camera: THREE.Vector3, tier: "low" | "medium" | "high") {
-    const reach = tier === "low" ? 0 : tier === "medium" ? 36 : 62;
+    const reach = tier === "low" ? 0 : tier === "medium" ? 30 : 46;
+    // Near blocks are drawn first and hide the pixels of those behind them, before anything else in the scene
+    this.chunks.map((chunk) => ({ chunk, d: chunk.centre.distanceTo(camera) })).sort((a, b) => a.d - b.d).forEach(({ chunk }, i) => { for (const g of [chunk.main, chunk.detail, chunk.fine]) g.renderOrder = i - NX * NZ; });
     for (const chunk of this.chunks) { const d = chunk.centre.distanceTo(camera); chunk.detail.visible = d < reach; chunk.fine.visible = d < reach * 0.42; }
     planted.share = tier === "low" ? 0.45 : tier === "medium" ? 0.75 : 1;
     for (const t of this.trees) t.count = Math.round(t.instanceMatrix.count * planted.share);
@@ -149,7 +152,7 @@ export class CityMeshes {
     for (const child of [...group.children] as THREE.InstancedMesh[]) {
       group.remove(child);
       // Attributes shared with other meshes stay in memory, only this instance data is released
-      if (child.material === this.material) { child.geometry.deleteAttribute("aFx"); child.geometry.dispose(); }
+      if (child.geometry.hasAttribute("aFx")) { child.geometry.deleteAttribute("aFx"); child.geometry.dispose(); }
       child.dispose();
     }
   }
@@ -157,7 +160,7 @@ export class CityMeshes {
     for (const chunk of this.chunks) { this.empty(chunk.main); this.empty(chunk.detail); this.empty(chunk.fine); }
     for (const t of this.trees) t.dispose();
     this.chunks.forEach((_, i) => { spots.delete("gardens" + i); spots.delete("planted" + i); });
-    this.material.dispose();
+    for (const m of this.materials.flat()) m.dispose();
     this.leaves.dispose();
   }
 }
