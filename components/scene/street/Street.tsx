@@ -7,6 +7,7 @@ import { at, Cell, D, inside, W, type Layout } from "@/sim/layout";
 import { hash01 } from "@/sim/rng";
 import { useUI } from "@/lib/ui";
 import { uniforms } from "../materials";
+import { Animals } from "./animals";
 import { Batch } from "./batch";
 import { boatAt, BOATS, wakes, wildSpots } from "../nature/land";
 import { nearTrees, planted, rockGeometry, spots, TREES, Tree } from "../nature/trees";
@@ -16,6 +17,7 @@ import { buildNetwork, CYCLE, routeLinks, TrafficModel, type Network } from "./n
 import { METRE, openPlaces, placesOf, playerPlaces, spotOf, type Place } from "./places";
 import { BASE, guests, Shops, vacuums } from "./shops";
 import { WalkerModel, type Focus } from "./walkers";
+import { habitat } from "./wildlife";
 
 const PAINT = [0xf1f3f5, 0xdfe3e6, 0x20252b, 0x15181c, 0x8d969e, 0x6b747c, 0xa8322b, 0x2d5c94, 0x1f3d63, 0x3f5a48, 0xb98b52].map((c) => new THREE.Color(c));
 const LOUD = [0xd8231f, 0xf2b705, 0x1455d9, 0xf06a12, 0x0f1114, 0xf4f5f7, 0x2f9e44].map((c) => new THREE.Color(c));
@@ -43,9 +45,9 @@ const PEOPLE: [string, number, number, THREE.Color[]?][] = [
 const pick = (r: number, shares: number[]) => { let k = 0; for (let sum = shares[0]; k < shares.length - 1 && r >= sum; sum += shares[++k]); return k; };
 const MAX = 420, MOVING = MAX + 40;
 const TIER = {
-  low: { shops: 0, cars: 0.25, people: 90, near: 9, faces: 4, walk: 26, poles: 0, parked: 0.4, trees: 0 },
-  medium: { shops: 30, cars: 0.6, people: 320, near: 22, faces: 7, walk: 44, poles: 34, parked: 0.75, trees: 15 },
-  high: { shops: 48, cars: 1, people: 640, near: 34, faces: 12, walk: 60, poles: 52, parked: 1, trees: 26 },
+  low: { animals: 0, shops: 0, cars: 0.25, people: 90, near: 9, faces: 4, walk: 26, poles: 0, parked: 0.4, trees: 0 },
+  medium: { animals: 18, shops: 30, cars: 0.6, people: 320, near: 22, faces: 7, walk: 44, poles: 34, parked: 0.75, trees: 15 },
+  high: { animals: 28, shops: 48, cars: 1, people: 640, near: 34, faces: 12, walk: 60, poles: 52, parked: 1, trees: 26 },
 };
 
 /** Lamps of moving cars, four points for each. */
@@ -182,7 +184,7 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
         out.push({ x: b.x + b.w / 2 - W / 2 + px * cos + pz * sin, z: b.z + b.d / 2 - D / 2 - px * sin + pz * cos, dx: Math.sin(a + turn), dz: Math.cos(a + turn), kind, paint: Math.floor(hash01(seed, Math.round(px * 10), 37) * PAINT.length), order: 0 });
       }
     }
-    return { cars: out, key, places, hauls: hauls(built) };
+    return { cars: out, key, places, hauls: hauls(built), home: habitat(layout, (c) => taken.has(c) || lots.has(c), world.lamps) };
   }, [built, layout, world, models]);
   // Every month gives a new list, the pictures change only with the names in it
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -201,11 +203,14 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
     const signals = new Batch("signal", models.signal, pole, world.signals.length), lamps = new Batch("lamp", models.lamp, pole, world.lamps.length);
     const ground = new Batch("ground", square, flat, 3600);
     const all = [ground, ...cars, bus, far, bigFar, busFar, ...boats, ...people, peopleFar, signals, lamps, ...trees], group = new THREE.Group();
-    const beacons = new Beacons(), shops = new Shops(models);
+    const beacons = new Beacons(), shops = new Shops(models), animals = models.person_angler_sit ? new Animals(models, layout) : null;
+    const anglers = animals ? ["person_angler", "person_angler_sit"].map((k) => new Batch(k, models[k], person, 5, true)) : [];
+    all.push(...anglers);
     group.add(...all.map((b) => b.mesh), beacons.points, shops.group);
+    if (animals) group.add(animals.group);
     ground.mesh.renderOrder = 1;
-    return { cars, bus, far, bigFar, busFar, boats, people, peopleFar, signals, lamps, trees, ground, beacons, shops, all, group, dispose() { beacons.dispose(); shops.dispose(); for (const b of all) b.dispose(); for (const m of [vehicle, person, pole, flat, leaf]) m.dispose(); square.dispose(); rock.dispose(); } };
-  }, [models, world]);
+    return { cars, bus, far, bigFar, busFar, boats, people, peopleFar, signals, lamps, trees, ground, beacons, shops, animals, anglers, all, group, dispose() { beacons.dispose(); shops.dispose(); animals?.dispose(); for (const b of all) b.dispose(); for (const m of [vehicle, person, pole, flat, leaf]) m.dispose(); square.dispose(); rock.dispose(); } };
+  }, [models, world, layout]);
   useEffect(() => () => draw.dispose(), [draw]);
   useEffect(() => draw.shops.open(open), [draw, open]);
 
@@ -311,6 +316,15 @@ function Life({ layout, congestion, crowd, built, models }: Props & { models: St
     }
     draw.shops.frame(dt, q.shops, away, seen, ground, (p) => washing.has(p));
     if (draw.shops.changed) { draw.shops.changed = false; gl.shadowMap.needsUpdate = true; }
+    if (draw.animals) {
+      draw.animals.frame(dt, traffic.time, focus, parked.home, { eye, away, seen, night, range: q.animals }, ground);
+      parked.home.anglers.forEach((a, i) => {
+        if (away(a.x, a.z) > q.animals || !seen(a.x, a.z, 0.8)) return;
+        const sits = i % 2, id = 900 + i;
+        draw.anglers[sits].add(a.x, -sits * 0.36 * METRE, a.z, a.dx, a.dz, METRE, SHIRTS[Math.floor(hash01(id, 44) * SHIRTS.length)], 0, sits * 2, hash01(id, 41), 1, PANTS[Math.floor(hash01(id, 45) * PANTS.length)]);
+        ground.add(a.x, 0.006, a.z, 0, 1, 0.12, null, 0.4 * (1 - 0.5 * night));
+      });
+    }
     if (q.poles) {
       for (const s of world.signals) if (away(s.x, s.z) < q.poles && seen(s.x, s.z, 0.5)) draw.signals.add(s.x, 0, s.z, s.dx, s.dz, METRE, null, s.shift, 1);
       for (const l of world.lamps) if (away(l.x, l.z) < q.poles && seen(l.x, l.z, 0.8)) draw.lamps.add(l.x, 0, l.z, l.dx, l.dz, METRE, null);

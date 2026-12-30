@@ -25,11 +25,11 @@ flowchart LR
 | `app/(platform)`, `app/(classic)` | Страницы 2.0 и первой версии. У каждой группы свой корневой макет |
 | `app/api/v2/` | API 2.0. Прежнее API обслуживает `pages/api/[route].js` через `backend/` |
 | `components/scene/` | 3D-сцена и 2D-карта, которые получают одинаковые данные |
-| `components/scene/street/` | Улицы: `network.ts` — перекрёстки, светофоры и движение машин, `walkers.ts` — пешеходы, `models.ts` — модели и шейдеры, `Street.tsx` — отрисовка. Первые два файла не зависят от three.js и проверяются в `tests/sim/street.test.ts` |
+| `components/scene/street/` | Улицы: `network.ts` — перекрёстки, светофоры и движение машин, `walkers.ts` — пешеходы, `wildlife.ts` — места и движение птиц, рыб и рыбаков, `animals.ts` — их отрисовка, `models.ts` — модели и шейдеры, `Street.tsx` — отрисовка. Первые два файла не зависят от three.js и проверяются в `tests/sim/street.test.ts` |
 | `components/scene/nature/` | Природа: `land.ts` — песок, свободная земля, вода и катера, `trees.ts` — виды деревьев и их простые формы для дальнего плана, `noise.ts` — общий шум. Проверяется в `tests/sim/nature.test.ts` |
 | `components/scene/limits.ts` | Граница, внутри которой остаётся камера, и её наименьшая высота над дюнами |
 | `components/scene/Outskirts.tsx` | Земля за городом: участки, таблички, качалки и дым. Формы домов — в `houses.ts`, промыслов — в `sites.ts` |
-| `assets/blender/` | Скрипты Blender. `street.py` создаёт `public/models/street.glb` из машин, людей (`people.py`) и деревьев (`trees.py`), `kit.py` — общие формы, `pack.py` сжимает файл, `renders.py` — снимки моделей и файл `.blend` |
+| `assets/blender/` | Скрипты Blender. `street.py` создаёт `public/models/street.glb` из машин, людей (`people.py`) и деревьев (`trees.py`), `animals.py` — `public/models/animals.glb` с птицами, рыбами и рыбаками, `kit.py` — общие формы, `pack.py` сжимает файл, `renders.py` — снимки моделей и файл `.blend` |
 | `lib/` | Состояние браузера, автоматическое качество 3D (`pace.ts`), очередь команд, worker лаборатории, импорт данных, облако |
 | `i18n/` | Словари en, ru, kk. Типы не дают пропустить ключ |
 | `research/` | Сравнение советников и его результаты |

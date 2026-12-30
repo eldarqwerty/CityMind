@@ -5,11 +5,11 @@ import { uniforms } from "../materials";
 
 export type StreetModels = Record<string, THREE.BufferGeometry>;
 let loading: Promise<StreetModels> | null = null;
-/** Models made by assets/blender/street.py and shops.py. They are read once and stay for the life of the page. */
+/** Models made by assets/blender/street.py, shops.py and animals.py. They are read once and stay for the life of the page. */
 export function streetModels(): Promise<StreetModels> {
   const loader = new GLTFLoader();
-  // Without the second file there are simply no shops
-  return (loading ??= Promise.all([loader.loadAsync("/models/street.glb"), loader.loadAsync("/models/shops.glb").catch(() => null)]).then((files) => {
+  // Without the other files there are simply no shops and no animals
+  return (loading ??= Promise.all([loader.loadAsync("/models/street.glb"), ...["shops", "animals"].map((k) => loader.loadAsync(`/models/${k}.glb`).catch(() => null))]).then((files) => {
     const out: StreetModels = {};
     for (const file of files) file?.scene.traverse((o) => { if (o instanceof THREE.Mesh) { out[o.name] = o.geometry; (o.material as THREE.Material).dispose(); } });
     return out;
