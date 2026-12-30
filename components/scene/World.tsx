@@ -120,7 +120,7 @@ export function Bridges({ layout }: { layout: Layout }) {
       }
     });
     const geometry = sharedGeometries().box.clone();
-    geometry.setAttribute("aFx", new THREE.InstancedBufferAttribute(new Float32Array(parts.length * 4).fill(Style.Plain), 4));
+    geometry.setAttribute("aFx", new THREE.InstancedBufferAttribute(new Float32Array(parts.length * 4).fill(Style.Bare), 4));
     const mesh = new THREE.InstancedMesh(geometry, facadeMaterial(), parts.length);
     const o = new THREE.Object3D(), c = new THREE.Color();
     parts.forEach(([x, y, z, sx, sy, sz, color, rx], i) => {

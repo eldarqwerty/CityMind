@@ -38,7 +38,7 @@ export interface Place {
 
 /** From metres of a lot to the scene. */
 export const spotOf = (p: Pick<Place, "x" | "z" | "dx" | "dz">, x: number, y: number): [number, number] => [p.x + (x * p.dz - y * p.dx) * METRE, p.z + (-x * p.dx - y * p.dz) * METRE];
-const DRIVE = 11.5, JOIN = 16, CURVE = 4, STREETS = { wash: 3, fuel: 3, burger: 2 } as const;
+const DRIVE = 11.5, JOIN = 16, CURVE = 4, STREETS = { wash: 3, fuel: 3, burger: 2 } as const, ROWS = 22;
 
 /** Way of a car through a lot, with round corners. The first and the last point lie on the lane. */
 function way(place: Pick<Place, "x" | "z" | "dx" | "dz">, points: [number, number][], stops: [number, number, number][], slow: [[number, number], [number, number]] | null): Way {
@@ -139,19 +139,13 @@ export function playerPlaces(net: Network, built: Built[], others: Place[]): Pla
   return out;
 }
 
-const cache = new WeakMap<Layout, Place[]>();
-/** The same city always has the same businesses. */
-export function placesOf(layout: Layout, net: Network): Place[] {
-  const known = cache.get(layout);
-  if (known) return known;
-  const busy = new Set<number>();
-  for (const b of layout.buildings) for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) busy.add(at(x, z));
-  // Lots inside the city come first, the outer side of the ring road is only a reserve
+interface FreeLot extends Pick<Place, "x" | "z" | "dx" | "dz" | "cells" | "link" | "district"> { s: number; order: number }
+/** Every free rectangle of three cells along a street, on the right side of the traffic. Lots inside the city come first, the outer side of the ring road is only a reserve. */
+function freeLots(layout: Layout, net: Network, deep: number, busy: Set<number>): FreeLot[] {
   const cols = layout.roads.filter((r) => r.axis === "z").map((r) => r.pos), rows = layout.roads.filter((r) => r.axis === "x").map((r) => r.pos);
   const inner = (x: number, z: number) => x + W / 2 > Math.min(...cols) && x + W / 2 < Math.max(...cols) && z + D / 2 > Math.min(...rows) && z + D / 2 < Math.max(...rows);
-  /** Every free rectangle of three cells along a street, on the right side of the traffic. */
-  const lots = (deep: number) => net.links.flatMap((l, link) => {
-    const c = net.crossings[l.from], half = l.dx ? c.hz : c.hx, rx = -l.dz, rz = l.dx, out: (Pick<Place, "x" | "z" | "dx" | "dz" | "cells" | "link" | "district"> & { s: number; order: number })[] = [];
+  return net.links.flatMap((l, link) => {
+    const c = net.crossings[l.from], half = l.dx ? c.hz : c.hx, rx = -l.dz, rz = l.dx, out: FreeLot[] = [];
     for (let o = 0; o + 3 <= l.length + 0.2; o++) {
       if (deep > 2 && (o < 1 || o + 3 > l.length - 0.9)) continue;
       const s = o + 1.45, x = l.x + l.dx * s + rx * (half + deep / 2), z = l.z + l.dz * s + rz * (half + deep / 2), cells: number[] = [];
@@ -160,6 +154,30 @@ export function placesOf(layout: Layout, net: Network): Place[] {
     }
     return out;
   }).toSorted((a, b) => a.order - b.order);
+}
+/** Cells of the buildings that the city starts with. */
+const builtCells = (layout: Layout) => { const busy = new Set<number>(); for (const b of layout.buildings) for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) busy.add(at(x, z)); return busy; };
+export interface Lot { id: string; x: number; z: number; dx: number; dz: number; cells: number[]; district: number }
+/** Public parking: three by two cells beside a street, where neither a building nor a business stands. */
+export function parkingLots(layout: Layout, net: Network): Lot[] {
+  const busy = builtCells(layout), out: Lot[] = [];
+  for (const p of placesOf(layout, net)) for (const c of p.cells) busy.add(c);
+  for (const l of freeLots(layout, net, 2, busy)) {
+    if (out.length >= 9) break;
+    if (l.order > 1 || l.cells.some((c) => busy.has(c)) || out.some((o) => Math.hypot(o.x - l.x, o.z - l.z) < 11) || out.filter((o) => o.district === l.district).length > 1) continue;
+    for (const c of l.cells) busy.add(c);
+    out.push({ id: "lot" + l.cells[0], x: l.x, z: l.z, dx: l.dx, dz: l.dz, cells: l.cells, district: l.district });
+  }
+  return out;
+}
+
+const cache = new WeakMap<Layout, Place[]>();
+/** The same city always has the same businesses. */
+export function placesOf(layout: Layout, net: Network): Place[] {
+  const known = cache.get(layout);
+  if (known) return known;
+  const busy = builtCells(layout);
+  const lots = (deep: number) => freeLots(layout, net, deep, busy);
 
   const out: Place[] = [], far = (l: { x: number; z: number }, d: number, only?: PlaceKind) => out.every((p) => (only && p.kind !== only) || Math.hypot(p.x - l.x, p.z - l.z) >= d);
   const take = (l: ReturnType<typeof lots>[number], kind: PlaceKind): Place => {
@@ -176,8 +194,8 @@ export function placesOf(layout: Layout, net: Network): Place[] {
     drivable(take(l, kind), net);
   }
   for (const q of lots(2)) {
-    if (out.filter((p) => p.kind === "shops").length >= 9) break;
-    if (q.cells.some((c) => busy.has(c)) || !far(q, 7) || out.filter((p) => p.district === q.district).length > 2) continue;
+    if (out.filter((p) => p.kind === "shops").length >= ROWS) break;
+    if (q.cells.some((c) => busy.has(c)) || !far(q, 4.6) || out.filter((p) => p.district === q.district).length > 4) continue;
     row(take(q, "shops"), out.length);
   }
   cache.set(layout, out);

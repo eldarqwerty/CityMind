@@ -1,15 +1,16 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CYCLE } from "./network";
-import { uniforms } from "../materials";
+import { SNOW, uniforms } from "../materials";
+import { NOISE, noiseTexture } from "../nature/noise";
 
 export type StreetModels = Record<string, THREE.BufferGeometry>;
 let loading: Promise<StreetModels> | null = null;
-/** Models made by assets/blender/street.py, shops.py and animals.py. They are read once and stay for the life of the page. */
+/** Models made by assets/blender/street.py, shops.py, animals.py and fun.py. They are read once and stay for the life of the page. */
 export function streetModels(): Promise<StreetModels> {
   const loader = new GLTFLoader();
-  // Without the other files there are simply no shops and no animals
-  return (loading ??= Promise.all([loader.loadAsync("/models/street.glb"), ...["shops", "animals"].map((k) => loader.loadAsync(`/models/${k}.glb`).catch(() => null))]).then((files) => {
+  // Without the other files there are simply no shops, no animals and no fun fair
+  return (loading ??= Promise.all([loader.loadAsync("/models/street.glb"), ...["shops", "animals", "fun"].map((k) => loader.loadAsync(`/models/${k}.glb`).catch(() => null))]).then((files) => {
     const out: StreetModels = {};
     for (const file of files) file?.scene.traverse((o) => { if (o instanceof THREE.Mesh) { out[o.name] = o.geometry; (o.material as THREE.Material).dispose(); } });
     return out;
@@ -18,25 +19,26 @@ export function streetModels(): Promise<StreetModels> {
 
 export const streetTime = { value: 0 };
 /** What the two codes of the UV channel mean is written in assets/blender/street.py. */
-/** gloss: roughness of a shiny surface. Matt ones use a simpler light model. */
-export function patched(key: string, gloss: number | null, vertex: { head: string; color: string; move?: string }, fragment: { head?: string; color?: string; glow: string }, own: Record<string, THREE.IUniform> = {}) {
+/** gloss: roughness of a shiny surface. Matt ones use a simpler light model. snow: how much of it stays in winter, an expression of the shader. */
+export function patched(key: string, gloss: number | null, vertex: { head: string; color: string; move?: string }, fragment: { head?: string; color?: string; glow: string; snow?: string }, own: Record<string, THREE.IUniform> = {}) {
   const m: THREE.Material = gloss === null ? new THREE.MeshLambertMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: gloss, metalness: 0.08 });
   m.customProgramCacheKey = () => "street-" + key;
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uNight: uniforms.uNight, uSky: uniforms.uSky, uStreet: streetTime, ...own });
+    Object.assign(shader.uniforms, { uNight: uniforms.uNight, uSky: uniforms.uSky, uStreet: streetTime, uSnow: uniforms.uSnow, ...(fragment.snow ? { uNoise: { value: noiseTexture() }, uDetail: uniforms.uDetail } : {}), ...own });
+    const lies = fragment.snow ? `if (uSnow > 0.0) { pixel(vPlace.xz); float n = 0.5 * fbm(vPlace.xz * 1.3 + vPlace.y, 1.3) + 0.5 * vn(vPlace.xz * 17.0 + vPlace.y * 9.0, 17.0), l = snowOn(normalize(vRise).y, n) * (${fragment.snow}); diffuseColor.rgb = mix(diffuseColor.rgb, snowTone(n), l); gBare = 1.0 - l; }` : "";
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec4 aState;\nvarying vec4 vState;\nvarying vec2 vCode;\n" + vertex.head)
+      .replace("#include <common>", "#include <common>\nattribute vec4 aState;\nvarying vec4 vState;\nvarying vec2 vCode;\nvarying vec3 vPlace, vRise;\n" + vertex.head)
       .replace("#include <color_vertex>", "vColor = vec4(1.0);\nvColor.rgb = color.rgb;\nvState = aState; vCode = uv;\n" + vertex.color)
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\n" + (vertex.move ?? ""));
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\n" + (vertex.move ?? "") + (fragment.snow ? "\nvPlace = (instanceMatrix * vec4(transformed, 1.0)).xyz; vRise = mat3(instanceMatrix) * normal;" : ""));
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform float uNight, uStreet;\nuniform vec3 uSky;\nvarying vec4 vState;\nvarying vec2 vCode;\n" + (fragment.head ?? ""))
-      .replace("#include <color_fragment>", "#include <color_fragment>\n" + (fragment.color ?? ""))
+      .replace("#include <common>", "#include <common>\nuniform float uNight, uStreet;\nuniform vec3 uSky;\nvarying vec4 vState;\nvarying vec2 vCode;\nvarying vec3 vPlace, vRise;\nfloat gBare = 1.0;\n" + (fragment.snow ? NOISE + SNOW : "") + (fragment.head ?? ""))
+      .replace("#include <color_fragment>", "#include <color_fragment>\n" + (fragment.color ?? "") + lies)
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n" + fragment.glow);
   };
   return m;
 }
 
-/** aState: 1 while braking, 1 with blue lights on. Code 0.05 marks the windows of boats. */
+/** aState: 1 while braking, 1 with blue lights on, snow on a car that has stood for long. Code 0.05 marks the windows of boats. */
 export const vehicleMaterial = () => patched("vehicle", 0.34,
   { head: "", color: "vColor.rgb *= mix(vec3(1.0), instanceColor, step(0.5, uv.x));" },
   {
@@ -46,6 +48,7 @@ export const vehicleMaterial = () => patched("vehicle", 0.34,
     glow: `if (vCode.y > 0.07 && vCode.y < 0.25) totalEmissiveRadiance += diffuseColor.rgb * (0.15 + 4.5 * vState.y * step(0.5, fract(uStreet * 1.4 + step(0.15, vCode.y) * 0.5)));
     else if (vCode.y > 0.03 && vCode.y < 0.07) totalEmissiveRadiance += vec3(1.0, 0.72, 0.4) * uNight * 0.9;
     totalEmissiveRadiance += vCode.y > 0.75 ? diffuseColor.rgb * (0.1 + 5.0 * uNight) : vCode.y > 0.25 ? vec3(1.0, 0.03, 0.02) * (0.06 + 1.1 * uNight + 1.5 * vState.x) : vec3(0.0);`,
+    snow: "vState.z",
   });
 
 /** aState: phase of the step, strength of the swing, tone of the skin, height relative to 1.76 m. aPants is the second colour. */
@@ -88,7 +91,7 @@ export const leafMaterial = () => patched("leaf", null,
       float edge = abs(dot(normalize(vViewPosition), normalize(vNormal)));
       if (edge < 0.42 && n < (0.42 - edge) * 1.9 * show) discard;
     }`,
-    glow: "",
+    glow: "", snow: "vState.x == 0.0 ? 0.75 : vCode.y > 0.5 ? 0.85 : 0.0",
   });
 
 /** Traffic lights (aState.y = 1, aState.x is the shift of the cycle) and street lamps. The same clock drives the cars. */
@@ -151,3 +154,11 @@ export function beaconMaterial() {
       void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r * 7.0) * 2.4 + 0.5 * pow(max(0.0, 1.0 - r), 2.0); gl_FragColor = vec4(vC * a, 1.0); }`,
   });
 }
+
+/** Fun fair and New Year square: u 1 takes the tint, v 1 is a warm lamp, v 0.5 a coloured one that blinks. */
+export const funMaterial = () => patched("fun", null, { head: "varying vec3 vSpot;", color: "vColor.rgb *= mix(vec3(1.0), instanceColor, step(0.5, uv.x)); vSpot = position;" }, {
+  head: "varying vec3 vSpot;", snow: "vCode.y > 0.3 ? 0.0 : vState.x",
+  glow: `if (vCode.y > 0.75) totalEmissiveRadiance += diffuseColor.rgb * (0.5 + 2.6 * uNight);
+    else if (vCode.y > 0.3) { float wave = 0.5 + 0.5 * sin(uStreet * 3.2 + vSpot.x * 1.3 + vSpot.y * 2.1 + vSpot.z * 0.9); totalEmissiveRadiance += diffuseColor.rgb * (0.35 + 3.4 * uNight) * (0.25 + 0.75 * wave * wave); }
+    else totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.14 * (gBare * 0.5 + 0.5);`,
+});

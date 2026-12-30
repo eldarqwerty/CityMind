@@ -27,6 +27,7 @@ const shopMaterial = () => patched("shop", null,
     else if (vCode.y > 0.25) totalEmissiveRadiance += diffuseColor.rgb * (0.25 + 1.4 * uNight);
     else if (vCode.y > 0.03) totalEmissiveRadiance += vec3(1.0, 0.7, 0.38) * uNight * 0.85;
     else totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.09;`,
+    snow: "vPicture > 0.5 || vCode.y > 0.03 ? 0.0 : mix(0.45, 1.0, smoothstep(0.02, 0.12, vPlace.y))",
   }, { uSigns: { value: signs() } });
 
 /** Somebody who stays at a place: at a table, at a vacuum cleaner, at the entrance. */

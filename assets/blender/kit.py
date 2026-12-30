@@ -1,4 +1,4 @@
-"""Shapes and the mesh collector shared by street.py, shops.py, people.py and trees.py."""
+"""Shapes and the mesh collector shared by the other scripts of this folder."""
 import math
 
 import bpy  # first: it makes the two modules below available
@@ -117,3 +117,37 @@ def hull(sections):
 
 def lerp(a, b, t):
     return Vector(a) + (Vector(b) - Vector(a)) * t
+
+
+def stick(a, b, r1, r2=None, sides=6):
+    """A round bar between two points."""
+    a, b = Vector(a), Vector(b)
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=sides, radius1=r1, radius2=r1 if r2 is None else r2, depth=(b - a).length,
+                          matrix=Matrix.Translation((a + b) / 2) @ (b - a).to_track_quat("Z", "Y").to_matrix().to_4x4())
+    return bm
+
+
+def loft(sections, sides=10):
+    """Body from ellipses across the Y axis: (y, half width, middle height, half height)."""
+    bm = bmesh.new()
+    rings = [[bm.verts.new((w * math.sin(i / sides * math.tau), y, z + h * math.cos(i / sides * math.tau))) for i in range(sides)] for y, w, z, h in sections]
+    for a, b in zip(rings, rings[1:]):
+        for i in range(sides):
+            bm.faces.new((a[i], a[(i + 1) % sides], b[(i + 1) % sides], b[i]))
+    bm.faces.new(rings[0])
+    bm.faces.new(rings[-1])
+    return bm
+
+
+def painted(m, part, color, **o):
+    """Adds a part and colours each face by its middle and its normal."""
+    m.bm.faces.ensure_lookup_table()
+    n = len(m.bm.faces)
+    m.add(part, WHITE, **o)
+    m.bm.faces.ensure_lookup_table()
+    for f in m.bm.faces[n:]:
+        f.normal_update()
+        c = color(f.calc_center_median(), f.normal)
+        for loop in f.loops:
+            loop[m.col] = (*c, 1)

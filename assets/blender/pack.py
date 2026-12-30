@@ -46,12 +46,13 @@ def pack(path):
             order = np.argsort(first)
             rank = np.empty_like(order)
             rank[order] = np.arange(len(order))
-            keep, index = first[order], rank[back.reshape(-1)][read(p["indices"]).reshape(-1)].astype(np.uint16)
+            keep, index = first[order], rank[back.reshape(-1)][read(p["indices"]).reshape(-1)]
             stride = lambda v: np.pad(v, ((0, 0), (0, 1)))
             p["attributes"] = {"POSITION": write(place[keep], 5126, "VEC3", 34962, limits=True), "NORMAL": write(stride(normal[keep]), 5120, "VEC3", 34962, True),
                                "COLOR_0": write(color[keep], 5121, "VEC4", 34962, True), "TEXCOORD_0": write(code[keep], 5123, "VEC2", 34962, True)}
             views[accessors[p["attributes"]["NORMAL"]]["bufferView"]]["byteStride"] = 4
-            p["indices"] = write(index.reshape(-1, 1), 5123, "SCALAR", 34963)
+            wide = len(keep) > 65535
+            p["indices"] = write(index.reshape(-1, 1).astype(np.uint32 if wide else np.uint16), 5125 if wide else 5123, "SCALAR", 34963)
     doc.update(accessors=accessors, bufferViews=views, buffers=[{"byteLength": len(blob)}], extensionsUsed=["KHR_mesh_quantization"], extensionsRequired=["KHR_mesh_quantization"])
     text = json.dumps(doc, separators=(",", ":")).encode()
     text += b" " * (-len(text) % 4)

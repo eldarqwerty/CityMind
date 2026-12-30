@@ -7,7 +7,7 @@ import type { OrbitControls as Controls } from "three-stdlib";
 import { D, W, type Layout } from "@/sim/layout";
 import { Gesture } from "@/lib/gesture";
 import { useUI } from "@/lib/ui";
-import { floorAt, hold, reach } from "./limits";
+import { hold, over } from "./limits";
 
 export type SceneMode = "landing" | "city" | "idle";
 interface Pose { x: number; z: number; distance: number; azimuth: number; polar: number }
@@ -41,14 +41,12 @@ export function Rig({ mode, layout }: { mode: SceneMode; layout: Layout }) {
     settle();
     controls.current!.update();
   };
-  /** Keeps the camera in front of the hills and above the dunes. */
+  /** Lifts the camera over the hills. Its place on the map stays, so zooming out and turning never throw it back. */
   const settle = () => {
-    const c = controls.current!, dir = camera.position.clone().sub(c.target), distance = dir.length();
-    dir.divideScalar(distance);
-    // The controls get the limit too, otherwise zooming out at the wall would push the target aside
-    c.maxDistance = Math.max(CLOSEST, reach(c.target, dir, FARTHEST));
-    if (distance > c.maxDistance) camera.position.copy(c.target).addScaledVector(dir, c.maxDistance);
-    camera.position.y = Math.max(camera.position.y, floorAt(layout, camera.position.x, camera.position.z, Math.max(0.12, camera.near * 1.1)));
+    const c = controls.current!, p = camera.position;
+    p.y = over(layout, p, Math.max(0.12, camera.near * 1.1));
+    // The controls would shorten the way of a lifted camera and pull it in a little in every frame
+    c.maxDistance = Math.max(FARTHEST, p.distanceTo(c.target) + 0.001);
   };
   const fly = (to: Partial<Pose>, seconds = 1.1) => {
     const from = pose(), next = { ...from, ...to };

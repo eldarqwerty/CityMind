@@ -13,7 +13,7 @@ const chunkOf = (x: number, z: number) =>
 const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
 const GREY = new THREE.Color(0x4a5058);
 
-interface Chunk { key: string; main: THREE.Group; detail: THREE.Group; centre: THREE.Vector3 }
+interface Chunk { key: string; main: THREE.Group; detail: THREE.Group; fine: THREE.Group; centre: THREE.Vector3 }
 
 /**
  * All buildings and trees as instanced meshes grouped into map chunks. A change rebuilds only the chunks it
@@ -28,10 +28,10 @@ export class CityMeshes {
 
   constructor(private layout: Layout) {
     for (let i = 0; i < NX * NZ; i++) {
-      const main = new THREE.Group(), detail = new THREE.Group();
-      this.group.add(main, detail);
+      const main = new THREE.Group(), detail = new THREE.Group(), fine = new THREE.Group();
+      this.group.add(main, detail, fine);
       this.chunks.push({
-        key: "", main, detail,
+        key: "", main, detail, fine,
         centre: new THREE.Vector3(((i % NX) + 0.5) * (W / NX) - W / 2, 0, (Math.floor(i / NX) + 0.5) * (D / NZ) - D / 2),
       });
     }
@@ -49,22 +49,22 @@ export class CityMeshes {
       changed = true;
       this.empty(chunk.main);
       this.empty(chunk.detail);
+      this.empty(chunk.fine);
       const buckets = new Map<string, { part: Part; b: SceneBuilding }[]>();
       for (const b of lists[i]) {
         // Finished businesses have detailed models with cars and people, see street/shops.ts
         if (isBusiness(b.kind) && b.progress >= 1) continue;
         for (const part of partsFor(b)) {
           if (part.move) continue;
-          const id = part.geo + (part.detail ? "+" : "");
+          const id = part.geo + (part.detail === 2 ? "*" : part.detail ? "+" : "");
           let list = buckets.get(id);
           if (!list) buckets.set(id, (list = []));
           list.push({ part, b });
         }
       }
       for (const [id, list] of buckets) {
-        const detail = id.endsWith("+");
-        const geo = (detail ? id.slice(0, -1) : id) as Geo;
-        if (geo !== "tree") (detail ? chunk.detail : chunk.main).add(this.instanced(geo, list, detail));
+        const detail = /[+*]$/.test(id), geo = (detail ? id.slice(0, -1) : id) as Geo;
+        if (geo !== "tree") (id.endsWith("*") ? chunk.fine : detail ? chunk.detail : chunk.main).add(this.instanced(geo, list, detail));
       }
       // Trees that belong to buildings
       const gardens = (buckets.get("tree+") ?? []).map(({ part, b }) => {
@@ -139,7 +139,7 @@ export class CityMeshes {
   /** Level of detail: small roof and street details only near the camera, trees thinned out far away. */
   lod(camera: THREE.Vector3, tier: "low" | "medium" | "high") {
     const reach = tier === "low" ? 0 : tier === "medium" ? 38 : 72;
-    for (const chunk of this.chunks) chunk.detail.visible = chunk.centre.distanceTo(camera) < reach;
+    for (const chunk of this.chunks) { const d = chunk.centre.distanceTo(camera); chunk.detail.visible = d < reach; chunk.fine.visible = d < reach * 0.42; }
     planted.share = tier === "low" ? 0.45 : tier === "medium" ? 0.75 : 1;
     for (const t of this.trees) t.count = Math.round(t.instanceMatrix.count * planted.share);
   }
@@ -153,7 +153,7 @@ export class CityMeshes {
     }
   }
   dispose() {
-    for (const chunk of this.chunks) { this.empty(chunk.main); this.empty(chunk.detail); }
+    for (const chunk of this.chunks) { this.empty(chunk.main); this.empty(chunk.detail); this.empty(chunk.fine); }
     for (const t of this.trees) t.dispose();
     this.chunks.forEach((_, i) => { spots.delete("gardens" + i); spots.delete("planted" + i); });
     this.material.dispose();

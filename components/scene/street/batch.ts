@@ -30,6 +30,15 @@ export class Batch {
     this.state.array.set([a, b, c, d], i * 4);
     if (pants) pants.toArray(this.pants!.array, i * 3);
   }
+  /** Anywhere and at any angle. The matrix contains the size. */
+  place(m: THREE.Matrix4, color: THREE.Color | null, a = 0, b = 0, c = 0, d = 0, pants: THREE.Color | null = null) {
+    if (this.full) return;
+    const i = this.n++;
+    m.toArray(this.mesh.instanceMatrix.array, i * 16);
+    if (color) color.toArray(this.mesh.instanceColor!.array, i * 3);
+    this.state.array.set([a, b, c, d], i * 4);
+    if (pants) pants.toArray(this.pants!.array, i * 3);
+  }
   /** A fixed thing with its own height, turned around the vertical axis. */
   put(x: number, y: number, z: number, turn: number, wide: number, high: number, color: THREE.Color, a = 0) {
     if (this.full) return;
