@@ -1,6 +1,7 @@
 import { BlobPreconditionFailedError, del, get, list, put } from "@vercel/blob";
 import { createClient } from "@libsql/client";
 import { plain, strongTag } from "@/backend/blob.js";
+import { rpc, StorageUnavailable, supabaseReady } from "@/backend/supabase.js";
 
 /** Small versioned key-value store. A write succeeds only when the record has not changed since it was read. */
 export interface KV {
@@ -9,7 +10,7 @@ export interface KV {
   write(key: string, value: unknown, tag: string | null): Promise<boolean>;
   remove(key: string): Promise<void>;
 }
-export class StorageUnavailable extends Error {}
+export { StorageUnavailable };
 
 export function memoryKV(): KV {
   const data = new Map<string, { text: string; rev: number }>();
@@ -73,13 +74,7 @@ export function sqlKV(url: string, authToken?: string): KV {
 
 /** Supabase through three database functions. The publishable key only reaches the interface, the secret opens the space of this deployment. */
 export function supabaseKV(url: string, key: string, secret: string, fetcher: typeof fetch = fetch): KV {
-  const call = async (name: string, args: Record<string, unknown>) => {
-    const r = await fetcher(`${url}/rest/v1/rpc/${name}`, {
-      method: "POST", headers: { apikey: key, "Content-Type": "application/json" }, body: JSON.stringify({ secret, ...args }), cache: "no-store", signal: AbortSignal.timeout(8000),
-    });
-    if (!r.ok) throw new StorageUnavailable(`${name} ${r.status}`);
-    return r.status === 204 ? null : r.json();
-  };
+  const call = rpc(url, key, secret, fetcher);
   return {
     async read(item) { const [row] = await call("kv_read", { item }); return row ? { value: JSON.parse(row.value), tag: String(row.rev) } : null; },
     write: (item, value, tag) => call("kv_write", { item, content: JSON.stringify(value), expected: tag === null ? null : Number(tag) }),
@@ -89,7 +84,7 @@ export function supabaseKV(url: string, key: string, secret: string, fetcher: ty
 
 /** Name of the storage that the settings choose: Turso, then Supabase, then private Blob, then a local file. */
 export const storageKind = (e: Record<string, string | undefined> = process.env) =>
-  e.TURSO_DATABASE_URL ? "turso" : e.CITYMIND_KV_SECRET && e.NEXT_PUBLIC_SUPABASE_URL && e.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ? "supabase" : e.BLOB_READ_WRITE_TOKEN ? "blob" : e.VERCEL ? "none" : "file";
+  e.TURSO_DATABASE_URL ? "turso" : supabaseReady(e) ? "supabase" : e.BLOB_READ_WRITE_TOKEN ? "blob" : e.VERCEL ? "none" : "file";
 let kv: KV | undefined;
 export function openKV(env: NodeJS.ProcessEnv = process.env): KV {
   if (kv) return kv;

@@ -1,7 +1,19 @@
-import { blobStore } from "./blob.js";
+import { blobStore, documentStore } from "./blob.js";
+import { rpc, supabaseReady } from "./supabase.js";
 import { createClient } from "@libsql/client";
 import { initial } from "./engine.js";
+export function supabaseStore(call) {
+  return documentStore(
+    async (item) => {
+      const [row] = await call("kv_read", { item });
+      return row ? { value: JSON.parse(row.value), etag: row.rev } : null;
+    },
+    (item, previous, value) => call("kv_write", { item, content: JSON.stringify(value), expected: previous?.etag ?? null }),
+  );
+}
 export function openStore(env = process.env) {
+  if (!env.TURSO_DATABASE_URL && supabaseReady(env))
+    return supabaseStore(rpc(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, env.CITYMIND_KV_SECRET));
   if (!env.TURSO_DATABASE_URL && env.BLOB_READ_WRITE_TOKEN)
     return blobStore(env.BLOB_READ_WRITE_TOKEN);
   if (env.VERCEL && !/^libsql:\/\//.test(env.TURSO_DATABASE_URL ?? ""))

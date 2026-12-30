@@ -260,3 +260,22 @@ test("Private blob storage keeps a command log and conditional writes", async ()
   assert.equal(await store.reserve(1), true);
   assert.equal(await store.reserve(1), false);
 });
+
+test("The database storage keeps classic cities with conditional writes", async () => {
+  const { supabaseStore } = await import("../backend/store.js");
+  const rows = new Map();
+  const store = supabaseStore(async (name, { item, content, expected }) => {
+    const row = rows.get(item);
+    if (name === "kv_read") return row ? [row] : [];
+    if ((row?.rev ?? null) !== expected) return false;
+    rows.set(item, { rev: (row?.rev ?? 0) + 1, value: content });
+    return true;
+  });
+  const { state } = await store.read("foo", [2]);
+  const save = () => store.save("foo", 1, advance(state, 1), { type: "advance", days: 1 });
+  assert.deepEqual((await Promise.all([save(), save()])).sort(), [false, true]);
+  assert.equal((await store.read("foo")).state.day, 1);
+  assert.equal((await store.log("foo")).length, 2);
+  assert.equal(await store.reserve(1), true);
+  assert.equal(await store.reserve(1), false);
+});

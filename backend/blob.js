@@ -9,7 +9,6 @@ export const strongTag = (etag) => etag.replace(/^W\//, "");
 // Keep one current state and the last 50 commands together for atomic replacement.
 export function blobStore(token, io = { get, put }) {
   const options = { token, access: "private" };
-  const path = (owner) => "cities/" + owner + ".json";
   async function load(key) {
     const data = await io.get(key, {
       ...options,
@@ -39,6 +38,12 @@ export function blobStore(token, io = { get, put }) {
       throw e;
     }
   }
+  return documentStore(load, replace);
+}
+
+/** The same city document over any storage with conditional writes. */
+export function documentStore(load, replace) {
+  const path = (owner) => "cities/" + owner + ".json";
   const event = (version, command) => ({
     version,
     command,
