@@ -53,15 +53,15 @@ export function Landing() {
       <PageHeader overlay />
       <main id="main">
         <section className="relative flex min-h-svh flex-col justify-end bg-[linear-gradient(to_top,#070a10_0%,rgb(7_10_16/0.72)_26%,rgb(7_10_16/0.1)_58%,rgb(7_10_16/0.12)_82%,rgb(7_10_16/0.82)_100%)]">
-          <div className="mx-auto grid w-full max-w-[1400px] items-end gap-8 px-5 pt-28 pb-10 md:px-10 lg:grid-cols-[1fr_auto]">
+          <div className="mx-auto grid w-full max-w-[2000px] items-end gap-8 px-5 pt-28 pb-8 md:px-10 lg:grid-cols-[1fr_auto]">
             <div>
-              <h1 className="max-w-[17ch] text-[clamp(2.5rem,6.4vw,5.6rem)] leading-[1.02] font-semibold tracking-[-0.035em]">{t("land.title1")}<br /><span className="text-[#b9d4ff]">{t("land.title2")}</span></h1>
-              <p className="mt-5 max-w-[54ch] text-base text-[#cdd7e6] md:text-lg">{t("land.about")}</p>
-              <div className="pointer-events-auto mt-7 flex flex-wrap gap-3"><Button tone="primary" className="min-h-12 px-6 text-[15px]" onClick={launch}>{t("land.launch")}<ArrowRight size={18} /></Button><a href="#platform" className="btn btn-quiet min-h-12 bg-[#0b1018]/75 px-6 text-[15px]">{t("land.explore")}<ArrowDown size={17} /></a></div>
+              <h1 className="max-w-[17ch] text-[clamp(2.5rem,4.4vw,4.5rem)] leading-[1.02] font-semibold tracking-[-0.035em]">{t("land.title1")}<br /><span className="text-[#b9d4ff]">{t("land.title2")}</span></h1>
+              <p className="mt-4 max-w-[54ch] text-base text-[#cdd7e6]">{t("land.about")}</p>
+              <div className="pointer-events-auto mt-6 flex flex-wrap gap-3"><Button tone="primary" className="min-h-12 px-6 text-[15px]" onClick={launch}>{t("land.launch")}<ArrowRight size={18} /></Button><a href="#platform" className="btn btn-quiet min-h-12 bg-[#0b1018]/75 px-6 text-[15px]">{t("land.explore")}<ArrowDown size={17} /></a></div>
             </div>
             <DistrictCard />
           </div>
-          <dl className="mx-auto flex w-full max-w-[1400px] flex-wrap gap-x-10 gap-y-2 px-5 pb-7 text-[13px] text-soft md:px-10">{row ? (["population", "gdp", "unemployment", "air"] as const).map((k) => <div key={k} className="flex items-baseline gap-2"><dt>{t("row." + k)}</dt><dd className="num font-medium text-ink">{rowText(k, col(row, k), f)}</dd></div>) : <div className="h-5" />}</dl>
+          <dl className="mx-auto flex w-full max-w-[2000px] flex-wrap gap-x-10 gap-y-2 px-5 pb-7 text-[13px] text-soft md:px-10">{row ? (["population", "gdp", "unemployment", "air"] as const).map((k) => <div key={k} className="flex items-baseline gap-2"><dt>{t("row." + k)}</dt><dd className="num font-medium text-ink">{rowText(k, col(row, k), f)}</dd></div>) : <div className="h-5" />}</dl>
         </section>
         <div className="pointer-events-auto bg-bg">
           <Platform />
