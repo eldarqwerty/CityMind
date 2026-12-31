@@ -6,6 +6,8 @@
 
 **[Play it in the browser](https://citymind-omega.vercel.app/)** · [Русская версия](README.ru.md)
 
+[![CityMind front page over the city in winter](docs/screenshots/home-winter.webp)](https://citymind-omega.vercel.app/)
+
 ![The camera circles the city](docs/screenshots/turn.webp)
 
 No account is needed. The interface is in English, Russian and Kazakh.

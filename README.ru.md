@@ -8,6 +8,8 @@
 
 [English version](README.md)
 
+[![Главная CityMind, под ней зимний город](docs/screenshots/home-winter.webp)](https://citymind-omega.vercel.app/)
+
 ![Камера обходит город по кругу](docs/screenshots/turn.webp)
 
 ![Магазины и заправка днём, автомойка и бургерная ночью](docs/screenshots/shops.webp)
